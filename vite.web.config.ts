@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'node:path';
 
 export default defineConfig({
-  base: './',
+  base: '/Gaming-Performance-Lab/',
   plugins: [react(), tailwindcss()],
   define: {
     'import.meta.env.VITE_WEB_DEMO': JSON.stringify('true'),
