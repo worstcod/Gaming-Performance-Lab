@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --gpl-bg: #0B0D12;
+    --gpl-sidebar: #11141B;
+    --gpl-surface: #171B24;
+    --gpl-elevated: #1D2330;
+    --gpl-primary: #4D8DFF;
+    --gpl-secondary: #8B7CFF;
+    --gpl-success: #35C98B;
+    --gpl-warning: #E7AC50;
+    --gpl-error: #F16B72;
+    --gpl-text: #F1F3F7;
+    --gpl-muted: #9299A8;
+    --gpl-border: #292F3B;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    background-color: #0B0D12;
+    color: #F1F3F7;
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Custom subtle scrollbars for desktop dark UI */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #0B0D12;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #292F3B;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3A4354;
+}

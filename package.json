@@ -1,0 +1,54 @@
+{
+  "name": "gaming-performance-lab",
+  "version": "1.0.0",
+  "description": "Local-first, scientific gaming performance assessment, diagnostics, training, and improvement desktop platform.",
+  "main": "dist-electron/main/index.js",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test",
+    "package:win": "npm run build && electron-builder --win nsis portable",
+    "package:dir": "npm run build && electron-builder --win --dir"
+  },
+  "keywords": [
+    "gaming",
+    "performance",
+    "fps",
+    "aim-training",
+    "reaction-time",
+    "diagnostics",
+    "electron"
+  ],
+  "author": "Gaming Performance Lab",
+  "license": "MIT",
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "lucide-react": "^1.84.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "recharts": "^3.11.2",
+    "sql.js": "^1.17.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/jest-dom": "^8.0.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@types/sql.js": "^1.16.1",
+    "@vitejs/plugin-react": "^6.3.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "jsdom": "^31.0.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vite-plugin-electron": "^1.2.0",
+    "vitest": "^5.1.2"
+  }
+}

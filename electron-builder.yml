@@ -1,0 +1,33 @@
+appId: com.gamingperformancelab.app
+productName: Gaming Performance Lab
+copyright: Copyright © 2026 Gaming Performance Lab
+directories:
+  output: release
+  buildResources: resources
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+extraResources:
+  - from: node_modules/sql.js/dist/sql-wasm.wasm
+    to: sql-wasm.wasm
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: resources/icon.ico
+nsis:
+  artifactName: "${productName}-${version}-setup-${arch}.${ext}"
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Gaming Performance Lab
+  deleteAppDataOnUninstall: false
+portable:
+  artifactName: "${productName}-${version}-portable-${arch}.${ext}"
