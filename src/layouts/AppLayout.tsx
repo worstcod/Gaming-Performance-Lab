@@ -5,6 +5,7 @@ import {
   BookOpen,
   Box,
   Crosshair,
+  Download,
   Dumbbell,
   FileText,
   LayoutDashboard,
@@ -13,9 +14,10 @@ import {
   User,
 } from 'lucide-react';
 import { NavSection, useApp } from '../app/AppContext';
-import { Badge } from '../components/ui';
+import { IS_WEB_DEMO } from '../services/gplClient';
+import { Badge, Button } from '../components/ui';
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+const BASE_NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'overview', label: 'Overview', icon: LayoutDashboard },
   { id: 'assessment', label: 'Assessment', icon: Crosshair },
   { id: 'range3d', label: '3D Range', icon: Box },
@@ -26,6 +28,14 @@ const NAV_ITEMS: { id: NavSection; label: string; icon: React.ComponentType<{ cl
   { id: 'help', label: 'Help & Guide', icon: BookOpen },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
+
+const NAV_ITEMS = IS_WEB_DEMO
+  ? [
+      ...BASE_NAV_ITEMS.slice(0, 8),
+      { id: 'download' as NavSection, label: 'Install Desktop App', icon: Download },
+      BASE_NAV_ITEMS[8],
+    ]
+  : BASE_NAV_ITEMS;
 
 export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const {
@@ -116,16 +126,38 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
         <div className="border-t border-[#292F3B] px-4 py-3 text-[11px] text-[#9299A8]">
           <div className="flex items-center gap-1.5 text-[#35C98B]">
             <ShieldCheck className="h-3.5 w-3.5" />
-            <span>Offline Local SQLite</span>
+            <span>{IS_WEB_DEMO ? 'Web Demo (Browser)' : 'Offline Local SQLite'}</span>
           </div>
           <div className="mt-1 flex items-center justify-between">
             <span>v{runtimeInfo?.appVersion ?? '1.0.0'}</span>
-            <span>{runtimeInfo?.isPortable ? 'Portable Mode' : 'Desktop Mode'}</span>
+            <span>
+              {IS_WEB_DEMO
+                ? 'Limited Demo'
+                : runtimeInfo?.isPortable
+                ? 'Portable Mode'
+                : 'Desktop Mode'}
+            </span>
           </div>
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto bg-[#0B0D12] p-6">{children}</main>
+      <main className="flex-1 overflow-y-auto bg-[#0B0D12] p-6">
+        {IS_WEB_DEMO && activeNav !== 'download' && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#4D8DFF]/40 bg-[#4D8DFF]/10 px-4 py-3 text-xs">
+            <div>
+              <span className="font-semibold text-[#7AAEFF]">INTERACTIVE WEB DEMO: </span>
+              <span className="text-[#F1F3F7]">
+                Includes 6 live 2D tasks + full 3D Range preview. Install the Windows Desktop App to unlock all 32+ scientific tests, SQLite persistence, adaptive training, and PDF/JSON exports.
+              </span>
+            </div>
+            <Button size="sm" onClick={() => setActiveNav('download')}>
+              <Download className="h-3.5 w-3.5" />
+              Install Full Desktop App
+            </Button>
+          </div>
+        )}
+        {children}
+      </main>
     </div>
   );
 };

@@ -12,6 +12,7 @@ import { PlayerProfilePage } from '../features/profile/PlayerProfilePage';
 import { SettingsPage } from '../features/settings/SettingsPage';
 import { Range3DPage } from '../features/range3d/Range3DPage';
 import { HelpPage } from '../features/help/HelpPage';
+import { GetDesktopAppPage } from '../features/demo/GetDesktopAppPage';
 
 const AppShell: React.FC = () => {
   const { loading, error, activeNav, activeRunner, showOnboarding } = useApp();
@@ -50,6 +51,7 @@ const AppShell: React.FC = () => {
         {activeNav === 'reports' && <ReportsPage />}
         {activeNav === 'profile' && <PlayerProfilePage />}
         {activeNav === 'help' && <HelpPage />}
+        {activeNav === 'download' && <GetDesktopAppPage />}
         {activeNav === 'settings' && <SettingsPage />}
       </AppLayout>
       {activeRunner && <AssessmentRunner />}

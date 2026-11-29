@@ -3,7 +3,7 @@ import { Archive, Download, FileText, RotateCcw, Upload } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { computeDomainSummaries, DOMAIN_LABELS } from '../../core/analytics-engine/scoringEngine';
 import { PlayerExportBundleSchema } from '../../types/models';
-import { getGplApi } from '../../services/gplClient';
+import { getGplApi, IS_WEB_DEMO } from '../../services/gplClient';
 import { buildPdfReportBase64 } from '../../services/pdfReportService';
 import { Badge, Button, Card, EmptyState, SectionHeader } from '../../components/ui';
 
@@ -20,10 +20,26 @@ export const ReportsPage: React.FC = () => {
     importPlayerBundle,
     createBackup,
     restoreBackup,
+    setActiveNav,
   } = useApp();
 
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  if (IS_WEB_DEMO) {
+    return (
+      <EmptyState
+        title="PDF Reports & SQLite Backups — Windows Desktop App"
+        description="Printable PDF scientific reports, full validated JSON player bundles, and local SQLite snapshot backup & restore are available in the offline Windows Desktop App."
+        action={
+          <Button onClick={() => setActiveNav('download')}>
+            <Download className="h-4 w-4" />
+            Install Full Windows Desktop App
+          </Button>
+        }
+      />
+    );
+  }
 
   if (!activePlayer) {
     return (

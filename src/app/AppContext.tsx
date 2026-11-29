@@ -33,6 +33,7 @@ export type NavSection =
   | 'reports'
   | 'profile'
   | 'help'
+  | 'download'
   | 'settings';
 
 export interface ActiveRunnerRequest {

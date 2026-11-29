@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ArrowUpRight, Dumbbell, RefreshCw, Repeat } from 'lucide-react';
+import { ArrowUpRight, Download, Dumbbell, RefreshCw, Repeat } from 'lucide-react';
 import {
   CartesianGrid,
   Line,
@@ -10,6 +10,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useApp } from '../../app/AppContext';
+import { IS_WEB_DEMO } from '../../services/gplClient';
 import { EXERCISE_MAP, EXERCISE_REGISTRY } from '../../core/assessment-engine/exerciseRegistry';
 import { getMetricValue } from '../../core/analytics-engine/scoringEngine';
 import { evaluateRetentionAndTransfer } from '../../core/benchmarking/benchmarkEngine';
@@ -26,9 +27,25 @@ export const TrainingPage: React.FC = () => {
     assessmentSessions,
     startRunner,
     regenerateDiagnosticAndPlan,
+    setActiveNav,
   } = useApp();
 
   const [tab, setTab] = useState<TrainingTab>('plan');
+
+  if (IS_WEB_DEMO) {
+    return (
+      <EmptyState
+        title="Personalized Adaptive Training — Windows Desktop App"
+        description="Automated diagnostic-driven training plans, multi-session adaptive difficulty rules, and alternate-form / unfamiliar transfer reassessments require the local SQLite Desktop App."
+        action={
+          <Button onClick={() => setActiveNav('download')}>
+            <Download className="h-4 w-4" />
+            Install Full Windows Desktop App
+          </Button>
+        }
+      />
+    );
+  }
 
   if (!activePlayer) {
     return (

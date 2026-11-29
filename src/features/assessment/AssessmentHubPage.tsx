@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Flame, Play, SlidersHorizontal, Trophy } from 'lucide-react';
+import { Download, Flame, Lock, Play, SlidersHorizontal, Trophy } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
+import { IS_WEB_DEMO } from '../../services/gplClient';
 import { AssessmentDomain } from '../../types/models';
 import {
   EXERCISE_MAP,
@@ -10,8 +11,17 @@ import {
 import { ALL_DOMAINS, DOMAIN_LABELS, scoreSessionMetrics } from '../../core/analytics-engine/scoringEngine';
 import { Badge, Button, Card, SectionHeader, TestInfoTooltip } from '../../components/ui';
 
+const WEB_DEMO_ALLOWED_IDS = new Set([
+  'mouse_basic_acquisition',
+  'mouse_flicking',
+  'mouse_tracking',
+  'reaction_simple',
+  'reaction_go_nogo',
+  'coordination_fps_integrated',
+]);
+
 export const AssessmentHubPage: React.FC = () => {
-  const { activePlayer, assessmentSessions, startRunner } = useApp();
+  const { activePlayer, assessmentSessions, startRunner, setActiveNav } = useApp();
   const [selectedDomain, setSelectedDomain] = useState<AssessmentDomain | 'all'>('all');
   const [configuringId, setConfiguringId] = useState<string | null>(null);
   const [customTrials, setCustomTrials] = useState<number>(16);
@@ -70,14 +80,21 @@ export const AssessmentHubPage: React.FC = () => {
         subtitle="Select an isolated domain task, integrated mouse-keyboard coordination test, or launch the 4-stage FPS Combat Gauntlet."
         action={
           <div className="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              onClick={launchGauntlet}
-              disabled={!activePlayer}
-            >
-              <Flame className="h-4 w-4 text-[#E7AC50]" />
-              FPS Combat Gauntlet (4 Stages)
-            </Button>
+            {IS_WEB_DEMO ? (
+              <Button variant="secondary" onClick={() => setActiveNav('download')}>
+                <Download className="h-4 w-4 text-[#7AAEFF]" />
+                Unlock All 32 Tasks (Desktop App)
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                onClick={launchGauntlet}
+                disabled={!activePlayer}
+              >
+                <Flame className="h-4 w-4 text-[#E7AC50]" />
+                FPS Combat Gauntlet (4 Stages)
+              </Button>
+            )}
             <Button
               onClick={() => launchExercise('coordination_fps_integrated')}
               disabled={!activePlayer}
@@ -134,6 +151,7 @@ export const AssessmentHubPage: React.FC = () => {
               ? 'Silver'
               : 'Bronze';
           const isConfiguring = configuringId === ex.id;
+          const isDemoLocked = IS_WEB_DEMO && !WEB_DEMO_ALLOWED_IDS.has(ex.id);
 
           return (
             <Card key={ex.id} className="flex flex-col justify-between">
@@ -216,26 +234,37 @@ export const AssessmentHubPage: React.FC = () => {
               ) : (
                 <div className="mt-4 flex items-center justify-between border-t border-[#292F3B] pt-3">
                   <span className="text-xs text-[#9299A8] tabular-nums">
-                    {pastRuns.length} completed run(s)
+                    {isDemoLocked ? 'Desktop Exclusive' : `${pastRuns.length} completed run(s)`}
                   </span>
-                  <div className="flex gap-1.5">
+                  {isDemoLocked ? (
                     <Button
                       size="sm"
-                      variant="ghost"
-                      onClick={() => openConfigure(ex.id)}
-                      title="Configure parameters"
+                      variant="secondary"
+                      onClick={() => setActiveNav('download')}
                     >
-                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <Lock className="h-3.5 w-3.5 text-[#7AAEFF]" />
+                      Install Desktop App
                     </Button>
-                    <Button
-                      size="sm"
-                      onClick={() => launchExercise(ex.id, false)}
-                      disabled={!activePlayer}
-                    >
-                      <Play className="h-3.5 w-3.5" />
-                      Start
-                    </Button>
-                  </div>
+                  ) : (
+                    <div className="flex gap-1.5">
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => openConfigure(ex.id)}
+                        title="Configure parameters"
+                      >
+                        <SlidersHorizontal className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        size="sm"
+                        onClick={() => launchExercise(ex.id, false)}
+                        disabled={!activePlayer}
+                      >
+                        <Play className="h-3.5 w-3.5" />
+                        Start
+                      </Button>
+                    </div>
+                  )}
                 </div>
               )}
             </Card>
