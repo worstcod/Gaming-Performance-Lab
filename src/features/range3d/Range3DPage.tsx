@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Crosshair, Play, RotateCcw, ShieldAlert, Target } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { Badge, Button, Card, EmptyState, MetricTile, SectionHeader, TestInfoTooltip } from '../../components/ui';
+import { IS_WEB_DEMO } from '../../services/gplClient';
 import { playTactileSound, TARGET_THEME_COLORS } from '../assessment/components/AimVisuals';
 import { makeMetric, median, roundTo } from '../../core/analytics-engine/metricCalculator';
 import { CalculatedMetric } from '../../types/models';
@@ -567,6 +568,13 @@ export const Range3DPage: React.FC = () => {
         title="3D FPS Range (Pointer-Lock & Real Sensitivity)"
         subtitle="Dedicated 3D camera-rotation range isolated from 2D cursor-space assessments. Uses raw mouse counts + game-accurate cm/360°."
       />
+
+      {IS_WEB_DEMO && (
+        <div className="rounded-xl border border-[#E7AC50]/40 bg-[#E7AC50]/10 px-4 py-3 text-xs text-[#F1F3F7]">
+          <strong className="text-[#E7AC50]">Desktop App Recommended for True 3D Precision: </strong>
+          Browser tabs show Pointer-Lock exit prompts, can be affected by browser extensions/compositing, and store demo runs only in browser <code>localStorage</code>. For clean low-overhead FPS mouse-look and permanent SQLite tracking, run this in the Windows Desktop App.
+        </div>
+      )}
 
       {/* Sensitivity & Mode Config */}
       <Card>

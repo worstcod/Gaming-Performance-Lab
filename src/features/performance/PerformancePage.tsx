@@ -15,6 +15,7 @@ import {
 } from 'recharts';
 import { RefreshCw, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
+import { IS_WEB_DEMO } from '../../services/gplClient';
 import {
   computeDomainSummaries,
   DOMAIN_LABELS,
@@ -116,6 +117,13 @@ export const PerformancePage: React.FC = () => {
           </Button>
         }
       />
+
+      {IS_WEB_DEMO && (
+        <div className="rounded-xl border border-[#4D8DFF]/40 bg-[#4D8DFF]/10 px-4 py-3 text-xs text-[#F1F3F7]">
+          <strong className="text-[#7AAEFF]">Web Demo Analytics Scope: </strong>
+          Cross-domain diagnostics, multi-week SQLite baselines, and full 11-rule bottleneck corroboration require all 8 domains and are best evaluated in the installed Windows Desktop App.
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {(

@@ -120,6 +120,38 @@ npm run package:win`}
           </pre>
         </Card>
       </div>
+
+      <Card>
+        <h3 className="text-base font-semibold text-[#F1F3F7]">
+          Why Specific Tests Are Better in the Windows Desktop App
+        </h3>
+        <div className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2 text-xs text-[#9299A8]">
+          <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
+            <div className="font-semibold text-[#F1F3F7]">Reaction, Precision & 3D Pointer Lock</div>
+            <p className="mt-1">
+              Web browsers run background extensions, tab throttling, and Pointer-Lock UI overlays. The desktop app runs in a dedicated, extension-free sandboxed window for cleaner frame and input consistency.
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
+            <div className="font-semibold text-[#F1F3F7]">Keyboard Chords & Dual-Task Coordination</div>
+            <p className="mt-1">
+              Browsers hijack combinations like <code>Ctrl+W</code>, <code>Ctrl+Shift+W</code>, or <code>Alt</code> shortcuts. The desktop app isolates focus for reliable multi-key FPS chords and dual-task cost timing.
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
+            <div className="font-semibold text-[#F1F3F7]">Display & Area Calibration</div>
+            <p className="mt-1">
+              Browser zoom (<code>Ctrl +/-</code>) and toolbar chrome distort pixel geometry. The desktop app locks consistent viewport sizing and attaches calibration records directly to each SQLite session.
+            </p>
+          </div>
+          <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
+            <div className="font-semibold text-[#F1F3F7]">Endurance, Full Trajectories & Retention</div>
+            <p className="mt-1">
+              Browser <code>localStorage</code> is tiny and temporary. Local SQLite stores complete raw mouse paths, multi-block endurance runs, and multi-week retention/transfer tracking offline.
+            </p>
+          </div>
+        </div>
+      </Card>
     </div>
   );
 };

@@ -194,6 +194,13 @@ export const AssessmentHubPage: React.FC = () => {
                 <p className="mt-2 text-[11px] text-[#7AAEFF]">
                   Construct: {ex.scientificConstruct}
                 </p>
+                {IS_WEB_DEMO && (
+                  <p className="mt-2 rounded border border-[#292F3B] bg-[#11141B] px-2.5 py-1.5 text-[11px] text-[#E7AC50]">
+                    {isDemoLocked
+                      ? 'Better tested in Desktop App: avoids browser shortcuts, tab throttling, and stores full SQLite raw trajectories.'
+                      : 'Web Demo Preview: For sub-frame consistency & SQLite baselines without browser overhead, run in the Desktop App.'}
+                  </p>
+                )}
               </div>
 
               {isConfiguring ? (

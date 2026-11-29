@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, Keyboard, Monitor, Mouse } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
+import { IS_WEB_DEMO } from '../../services/gplClient';
 import { Badge, Button, Card } from '../../components/ui';
 import {
   CalibrationCheckResult,
@@ -201,6 +202,12 @@ export const CalibrationPanel: React.FC<{ onSaved?: () => void }> = ({ onSaved }
 
   return (
     <div className="space-y-5">
+      {IS_WEB_DEMO && (
+        <div className="rounded-xl border border-[#E7AC50]/40 bg-[#E7AC50]/10 px-4 py-3 text-xs text-[#F1F3F7]">
+          <strong className="text-[#E7AC50]">Best Tested in Windows Desktop App: </strong>
+          Browser zoom (<code>Ctrl +/-</code>), address bar chrome, and tab DPI scaling alter usable viewport measurements. Hardware calibration is most accurate inside the dedicated Windows Desktop App where each calibration profile is attached directly to SQLite sessions.
+        </div>
+      )}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
         {/* Display Config */}
         <Card>
