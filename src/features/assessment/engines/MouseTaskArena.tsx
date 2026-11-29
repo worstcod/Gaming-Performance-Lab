@@ -20,6 +20,7 @@ import {
   TrialSummaryInput,
 } from '../../../core/analytics-engine/metricCalculator';
 import { createSeededRng, ExerciseDefinition } from '../../../core/assessment-engine/exerciseRegistry';
+import { pickNonOverlappingPoint2D } from '../../../core/utils/spatialPlacement';
 import {
   CustomCrosshairOverlay,
   HitRipple,
@@ -57,6 +58,14 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
   const totalTrials = isPractice ? 4 : config.trialCount;
   const audioOn = playerSettings?.audioEnabled ?? true;
   const theme = TARGET_THEME_COLORS[playerSettings?.targetColorTheme ?? 'cyan'];
+  const validTargetTheme =
+    exercise.subMode === 'endurance_blocks' && playerSettings?.targetColorTheme === 'coral'
+      ? TARGET_THEME_COLORS.cyan
+      : theme;
+  const onCompleteRef = useRef(onComplete);
+  onCompleteRef.current = onComplete;
+  const themeRef = useRef(validTargetTheme);
+  themeRef.current = validTargetTheme;
 
   const trialsRef = useRef<TrialSummaryInput[]>([]);
   const trackingFramesRef = useRef<TrackingFrameSample[]>([]);
@@ -75,14 +84,20 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     vx: 0,
   });
   const [cadenceState, setCadenceState] = useState<'active' | 'locked' | 'wait'>('wait');
+  const cadenceStateRef = useRef<'active' | 'locked' | 'wait'>('wait');
+  const cadenceStepRef = useRef<number>(0);
+  const cadenceActiveTimersRef = useRef<{ cue: number; next: number }>({ cue: 0, next: 0 });
+  const cadenceBurstSecRef = useRef<number>(0);
+  const cadenceScheduleRef = useRef<((stepIdx: number) => void) | null>(null);
+  const cadenceDoneStepRef = useRef<number>(-1);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [streak, setStreak] = useState(0);
   const [ripples, setRipples] = useState<HitRipple[]>([]);
-  const [windowPct, setWindowPct] = useState(100);
 
   const stimStartMsRef = useRef<number>(performance.now());
   const startPointRef = useRef<{ x: number; y: number }>({ x: ARENA_W / 2, y: ARENA_H / 2 });
   const trajRef = useRef<TrajectoryPoint[]>([]);
+  const lastRecordedMoveMsRef = useRef<number>(0);
   const enteredTargetRef = useRef<boolean>(false);
   const clickTimestampsRef = useRef<number[]>([]);
   const lastErrorTrialRef = useRef<number | null>(null);
@@ -108,12 +123,18 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     const pad = 75;
     const isFlick = exercise.subMode === 'flicking';
     const isBasic = exercise.subMode === 'basic';
+    const isPrecision = exercise.subMode === 'precision';
     const isEndurance = exercise.subMode === 'endurance_blocks';
     const isAlt = exercise.subMode === 'precision_hex';
 
     let size = config.targetSizePx;
     if (isBasic) {
-      const sizes = [30, 44, 58];
+      const base = config.targetSizePx || 48;
+      const sizes = [
+        Math.max(18, Math.round(base * 0.625)),
+        base,
+        Math.min(72, Math.round(base * 1.21)),
+      ];
       size = sizes[idx % sizes.length];
     }
 
@@ -122,17 +143,75 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
 
     if (isFlick) {
       const angle = rng() * Math.PI * 2;
-      const dist = (config.targetDistancePx || 240) * (0.75 + rng() * 0.45);
-      x = Math.min(ARENA_W - pad, Math.max(pad, ARENA_W / 2 + Math.cos(angle) * dist));
-      y = Math.min(ARENA_H - pad, Math.max(pad, ARENA_H / 2 + Math.sin(angle) * dist));
+      const baseDist = config.targetDistancePx || 240;
+      const distX = baseDist * (0.75 + rng() * 0.45);
+      const distY = Math.min(ARENA_H / 2 - pad, baseDist * 0.62) * (0.65 + rng() * 0.35);
+      x = Math.min(ARENA_W - pad, Math.max(pad, ARENA_W / 2 + Math.cos(angle) * distX));
+      y = Math.min(ARENA_H - pad, Math.max(pad, ARENA_H / 2 + Math.sin(angle) * distY));
+    } else if (isPrecision) {
+      // Pick clear point around desired distance without collapsing against walls
+      let chosen = false;
+      const desiredDist = config.targetDistancePx || 180;
+      for (let t = 0; t < 16; t += 1) {
+        const angle = rng() * Math.PI * 2;
+        const dist = desiredDist * (0.85 + rng() * 0.3);
+        const cx = startPointRef.current.x + Math.cos(angle) * dist;
+        const cy = startPointRef.current.y + Math.sin(angle) * dist;
+        if (cx >= pad && cx <= ARENA_W - pad && cy >= pad && cy <= ARENA_H - pad) {
+          x = cx;
+          y = cy;
+          chosen = true;
+          break;
+        }
+      }
+      if (!chosen) {
+        const sep = pickNonOverlappingPoint2D({
+          existing: idx > 0 ? [startPointRef.current] : [],
+          minDistancePx: Math.max(100, desiredDist * 0.65),
+          minX: pad,
+          maxX: ARENA_W - pad,
+          minY: pad,
+          maxY: ARENA_H - pad,
+          rng,
+        });
+        x = sep.x;
+        y = sep.y;
+      }
     } else if (isAlt) {
-      const hexAngle = ((idx * 60 + 30) * Math.PI) / 180;
-      const dist = 120 + (idx % 3) * 55;
+      const sector = (idx + Math.floor(rng() * 5)) % 6;
+      const hexAngle = ((sector * 60 + 12 + rng() * 36) * Math.PI) / 180;
+      const baseDist = config.targetDistancePx || 200;
+      const dist = baseDist * (0.72 + rng() * 0.38);
       x = Math.min(ARENA_W - pad, Math.max(pad, ARENA_W / 2 + Math.cos(hexAngle) * dist));
       y = Math.min(ARENA_H - pad, Math.max(pad, ARENA_H / 2 + Math.sin(hexAngle) * dist));
+      if (idx > 0 && Math.hypot(x - targetLivePosRef.current.x, y - targetLivePosRef.current.y) < 90) {
+        const sepPt = pickNonOverlappingPoint2D({
+          existing: [targetLivePosRef.current],
+          minDistancePx: 110,
+          minX: pad,
+          maxX: ARENA_W - pad,
+          minY: pad,
+          maxY: ARENA_H - pad,
+          rng,
+        });
+        x = sepPt.x;
+        y = sepPt.y;
+      }
+    } else if (idx > 0) {
+      const sepPt = pickNonOverlappingPoint2D({
+        existing: [targetLivePosRef.current],
+        minDistancePx: Math.max(96, size + 48),
+        minX: pad,
+        maxX: ARENA_W - pad,
+        minY: pad,
+        maxY: ARENA_H - pad,
+        rng,
+      });
+      x = sepPt.x;
+      y = sepPt.y;
     }
 
-    const isDecoy = isEndurance && idx % 6 === 4;
+    const isDecoy = isEndurance && idx > 1 && rng() < 0.2;
     // Higher difficulty (>=6) introduces subtle target micro-strafe on basic/endurance targets
     const enableMicroStrafe =
       !isDecoy &&
@@ -143,7 +222,6 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
 
     targetLivePosRef.current = { x, y };
     setTarget({ x, y, size, isDecoy, vx });
-    setWindowPct(100);
     setPhaseLabel(
       isEndurance
         ? `Block ${Math.min(3, Math.floor((idx / totalTrials) * 3) + 1)} / 3`
@@ -166,29 +244,24 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     });
   };
 
-  // Micro-strafe & shrinking response-window ring animation for acquisition
+  // Micro-strafe & shrinking response-window glow animation via DOM mutation (no RAF re-renders)
   useEffect(() => {
     if (exercise.engineKind !== 'target_acquisition' || awaitingAnchor) return;
     let rafId = 0;
     const startMs = stimStartMsRef.current;
-    let lastTick = startMs;
     const baseX = target.x;
 
     const tick = (now: number) => {
-      const dt = (now - lastTick) / 1000;
-      lastTick = now;
       const elapsed = now - startMs;
       const pct = Math.max(0, 100 - (elapsed / config.responseWindowMs) * 100);
-      setWindowPct(pct);
 
-      if (target.vx !== 0) {
-        let nx = targetLivePosRef.current.x + target.vx * dt;
-        if (Math.abs(nx - baseX) > 65 || nx < 60 || nx > ARENA_W - 60) {
-          nx = Math.min(ARENA_W - 60, Math.max(60, nx));
-        }
-        targetLivePosRef.current.x =
-          baseX + Math.sin((elapsed / 1000) * (Math.abs(target.vx) / 35)) * 55;
-        if (movingTargetElRef.current) {
+      if (movingTargetElRef.current) {
+        const glowColor = target.isDecoy ? 'rgba(241,107,114,0.5)' : themeRef.current.glow;
+        movingTargetElRef.current.style.boxShadow = `0 0 ${Math.round(pct * 0.16)}px ${glowColor}`;
+        if (target.vx !== 0) {
+          const dir = Math.sign(target.vx) || 1;
+          const unclamped = baseX + dir * Math.sin((elapsed / 1000) * (Math.abs(target.vx) / 35)) * 55;
+          targetLivePosRef.current.x = Math.min(ARENA_W - 60, Math.max(60, unclamped));
           movingTargetElRef.current.style.left = `${targetLivePosRef.current.x - target.size / 2}px`;
         }
       }
@@ -204,62 +277,98 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     if (exercise.engineKind === 'tracking') return;
 
     if (exercise.engineKind === 'clicking_cadence') {
-      let step = 0;
-      let timer: number;
-      const runStep = () => {
-        if (step >= totalTrials) {
+      let cancelled = false;
+      cadenceStepRef.current = 0;
+      cadenceDoneStepRef.current = -1;
+      cadenceBurstSecRef.current = 0;
+
+      const scheduleNextWait = (stepIdx: number) => {
+        if (cancelled) return;
+        if (stepIdx >= totalTrials) {
           if (!completedRef.current) {
             completedRef.current = true;
             const metrics = buildTrialMetrics(trialsRef.current);
-            if (clickTimestampsRef.current.length >= 2) {
-              const durationSec =
-                (clickTimestampsRef.current[clickTimestampsRef.current.length - 1] -
-                  clickTimestampsRef.current[0]) /
-                1000;
-              if (durationSec > 0.2) {
-                metrics.push(
-                  makeMetric(
-                    'click_rate_hz',
-                    'Observed Click Cadence',
-                    clickTimestampsRef.current.length / durationSec,
-                    'clicks/s',
-                    clickTimestampsRef.current.length
-                  )
-                );
-              }
+            if (clickTimestampsRef.current.length >= 2 && cadenceBurstSecRef.current > 0.2) {
+              metrics.push(
+                makeMetric(
+                  'click_rate_hz',
+                  'Active Click Cadence',
+                  clickTimestampsRef.current.length / cadenceBurstSecRef.current,
+                  'clicks/s',
+                  clickTimestampsRef.current.length
+                )
+              );
             }
             onComplete(metrics);
           }
           return;
         }
 
-        const isNoGo = step % 5 === 3;
-        setCadenceState(isNoGo ? 'locked' : 'active');
-        setTrialIndex(step);
-        const now = performance.now();
-        stimStartMsRef.current = now;
-        recorder.record('stimulus_presented', {
-          nowMs: now,
-          stimulusId: `cad-${step}`,
-          expectedAction: isNoGo ? 'withhold' : 'click',
-        });
+        cadenceStepRef.current = stepIdx;
+        cadenceStateRef.current = 'wait';
+        setCadenceState('wait');
+        setTrialIndex(stepIdx);
+        setFeedback('WAIT — watch for GREEN or RED...');
 
-        timer = window.setTimeout(() => {
-          if (trialsRef.current.length <= step) {
-            trialsRef.current.push({
-              trialIndex: step,
-              correct: isNoGo,
-              missed: !isNoGo,
-              isNoGo,
-            });
-          }
-          step += 1;
-          setCadenceState('wait');
-          timer = window.setTimeout(runStep, 200 + rng() * 220);
-        }, config.responseWindowMs);
+        // Randomized wait period (480ms .. 1350ms) to prevent rhythmic anticipation
+        const waitMs = 480 + rng() * 870;
+        cadenceActiveTimersRef.current.next = window.setTimeout(() => {
+          if (cancelled || completedRef.current) return;
+          const isNoGo = rng() < 0.28;
+          const nextState = isNoGo ? 'locked' : 'active';
+          cadenceStateRef.current = nextState;
+          setCadenceState(nextState);
+          setFeedback(isNoGo ? 'STOP — HOLD FIRE!' : 'GREEN — CLICK NOW!');
+
+          const now = performance.now();
+          stimStartMsRef.current = now;
+          const activeDurMs = isNoGo ? 950 + rng() * 350 : config.responseWindowMs;
+
+          recorder.record('stimulus_presented', {
+            nowMs: now,
+            stimulusId: `cad-${stepIdx}`,
+            expectedAction: isNoGo ? 'withhold' : 'click',
+          });
+
+          cadenceActiveTimersRef.current.cue = window.setTimeout(() => {
+            if (cancelled || completedRef.current) return;
+            if (cadenceDoneStepRef.current < stepIdx) {
+              cadenceDoneStepRef.current = stepIdx;
+              if (!isNoGo) {
+                cadenceBurstSecRef.current += (performance.now() - stimStartMsRef.current) / 1000;
+              }
+              if (isNoGo) {
+                setStreak((s) => s + 1);
+                trialsRef.current.push({
+                  trialIndex: stepIdx,
+                  correct: true,
+                  isNoGo: true,
+                });
+                setFeedback('Clean hold on STOP');
+              } else {
+                setStreak(0);
+                playTactileSound('miss', audioOn);
+                trialsRef.current.push({
+                  trialIndex: stepIdx,
+                  correct: false,
+                  missed: true,
+                });
+                setFeedback('Missed click window');
+              }
+              scheduleNextWait(stepIdx + 1);
+            }
+          }, activeDurMs);
+        }, waitMs);
       };
-      timer = window.setTimeout(runStep, 350);
-      return () => window.clearTimeout(timer);
+
+      cadenceScheduleRef.current = scheduleNextWait;
+      scheduleNextWait(0);
+      return () => {
+        cancelled = true;
+        cadenceScheduleRef.current = null;
+        window.clearTimeout(cadenceActiveTimersRef.current.cue);
+        window.clearTimeout(cadenceActiveTimersRef.current.next);
+      };
     }
 
     if (exercise.subMode === 'flicking') {
@@ -291,6 +400,7 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
       } else {
         setStreak((s) => s + 1);
       }
+      startPointRef.current = { ...pointerPosRef.current };
       advanceAcquisition(currentIdx + 1);
     }, config.responseWindowMs);
     return () => window.clearTimeout(timer);
@@ -328,7 +438,7 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     }
   };
 
-  // Continuous Tracking RAF loop with realistic strafe acceleration + live lock HUD
+  // Continuous Tracking RAF loop with smooth anti-teleport transitions + live lock HUD
   useEffect(() => {
     if (exercise.engineKind !== 'tracking') return;
     const totalDurationMs = (isPractice ? 8 : config.durationSec) * 1000;
@@ -336,47 +446,82 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     const speed = config.targetSpeedPxPerSec || 210;
     const startMs = performance.now();
     let rafId = 0;
+    let lastTickMs = startMs;
     let lastUiUpdate = 0;
     let inZoneFrames = 0;
+    let curX = ARENA_W / 2;
+    let curY = ARENA_H / 2;
+    let burstDirX = 1;
+    let burstDirY = 0.45;
+    let lastBurstStep = -1;
 
+    let lastPhaseShown = '';
     const tick = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0.001, (now - lastTickMs) / 1000));
+      lastTickMs = now;
       const elapsed = now - startMs;
       const progress = Math.min(1, elapsed / totalDurationMs);
       const tSec = elapsed / 1000;
 
-      let tx = ARENA_W / 2;
-      let ty = ARENA_H / 2;
+      let desX = ARENA_W / 2;
+      let desY = ARENA_H / 2;
+      let nextPhase = lastPhaseShown;
       if (exercise.subMode === 'figure_eight') {
-        setPhaseLabel('Alternate Figure-8 Pursuit');
+        nextPhase = 'Alternate Figure-8 Pursuit';
         const freq = (speed / 210) * 1.15;
-        tx = ARENA_W / 2 + Math.sin(tSec * freq) * 290;
-        ty = ARENA_H / 2 + Math.sin(tSec * freq * 2) * 145;
+        desX = ARENA_W / 2 + Math.sin(tSec * freq) * 290;
+        desY = ARENA_H / 2 + Math.sin(tSec * freq * 2) * 145;
       } else if (progress < 0.25) {
-        setPhaseLabel('Phase 1/4: Horizontal Pursuit');
-        tx = ARENA_W / 2 + Math.sin(tSec * (speed / 120)) * 300;
-        ty = ARENA_H / 2;
+        nextPhase = 'Phase 1/4: Horizontal Pursuit';
+        desX = ARENA_W / 2 + Math.sin(tSec * (speed / 120)) * 300;
+        desY = ARENA_H / 2;
       } else if (progress < 0.5) {
-        setPhaseLabel('Phase 2/4: Circular Pursuit');
+        nextPhase = 'Phase 2/4: Circular Pursuit';
         const ang = tSec * (speed / 110);
-        tx = ARENA_W / 2 + Math.cos(ang) * 200;
-        ty = ARENA_H / 2 + Math.sin(ang) * 155;
+        desX = ARENA_W / 2 + Math.cos(ang) * 200;
+        desY = ARENA_H / 2 + Math.sin(ang) * 155;
       } else if (progress < 0.75) {
-        setPhaseLabel('Phase 3/4: Diagonal Variable Speed');
+        nextPhase = 'Phase 3/4: Diagonal Variable Speed';
         const wave = Math.sin(tSec * (speed / 105)) + 0.35 * Math.sin(tSec * 3.1);
-        tx = ARENA_W / 2 + wave * 210;
-        ty = ARENA_H / 2 + wave * 125;
+        desX = ARENA_W / 2 + wave * 210;
+        desY = ARENA_H / 2 + wave * 125;
       } else {
-        setPhaseLabel('Phase 4/4: Counter-Strafe Burst Shifts');
-        const dirStep = Math.floor(tSec * 1.6);
-        const phaseFrac = tSec * 1.6 - dirStep;
-        const signX = dirStep % 2 === 0 ? 1 : -1;
-        const signY = dirStep % 3 === 0 ? 1 : -1;
-        tx = ARENA_W / 2 + signX * (phaseFrac - 0.5) * 440;
-        ty = ARENA_H / 2 + signY * (phaseFrac - 0.5) * 240;
+        nextPhase = 'Phase 4/4: Counter-Strafe Burst Shifts';
+        const dirStep = Math.floor(tSec * 1.5);
+        if (dirStep !== lastBurstStep) {
+          lastBurstStep = dirStep;
+          burstDirX = dirStep % 2 === 0 ? 1 : -1;
+          burstDirY = dirStep % 3 === 0 ? 0.65 : dirStep % 3 === 1 ? -0.65 : 0;
+        }
+        curX += burstDirX * speed * 1.15 * dt;
+        curY += burstDirY * speed * 0.9 * dt;
+        if (curX > ARENA_W - 65 || curX < 65) burstDirX *= -1;
+        if (curY > ARENA_H - 65 || curY < 65) burstDirY *= -1;
+        desX = curX;
+        desY = curY;
       }
 
-      tx = Math.min(ARENA_W - 45, Math.max(45, tx));
-      ty = Math.min(ARENA_H - 45, Math.max(45, ty));
+      if (nextPhase !== lastPhaseShown) {
+        lastPhaseShown = nextPhase;
+        setPhaseLabel(nextPhase);
+      }
+
+      // Smoothly move curX/curY toward desX/desY capped at natural speed so phase changes never teleport
+      const ddx = desX - curX;
+      const ddy = desY - curY;
+      const dDist = Math.hypot(ddx, ddy);
+      const maxStep = Math.max(speed * 1.65, 320) * dt;
+      if (dDist > maxStep) {
+        curX += (ddx / dDist) * maxStep;
+        curY += (ddy / dDist) * maxStep;
+      } else {
+        curX = desX;
+        curY = desY;
+      }
+
+      const tx = Math.min(ARENA_W - 45, Math.max(45, curX));
+      const ty = Math.min(ARENA_H - 45, Math.max(45, curY));
+      targetLivePosRef.current = { x: tx, y: ty };
 
       if (trackingTargetElRef.current) {
         trackingTargetElRef.current.style.transform = `translate3d(${tx - radius}px, ${ty - radius}px, 0)`;
@@ -387,14 +532,15 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
       if (inZone) inZoneFrames += 1;
       trackingFramesRef.current.push({ elapsedMs: elapsed, distancePx: dist, inZone });
 
+      const activeTheme = themeRef.current;
       if (trackingTargetElRef.current) {
-        trackingTargetElRef.current.style.borderColor = inZone ? '#35C98B' : theme.border;
+        trackingTargetElRef.current.style.borderColor = inZone ? '#35C98B' : activeTheme.border;
         trackingTargetElRef.current.style.backgroundColor = inZone
           ? 'rgba(53, 201, 139, 0.28)'
-          : theme.fill;
+          : activeTheme.fill;
         trackingTargetElRef.current.style.boxShadow = inZone
           ? '0 0 18px rgba(53, 201, 139, 0.45)'
-          : `0 0 10px ${theme.glow}`;
+          : `0 0 10px ${activeTheme.glow}`;
       }
 
       if (now - lastUiUpdate > 120) {
@@ -409,13 +555,13 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
         rafId = requestAnimationFrame(tick);
       } else if (!completedRef.current) {
         completedRef.current = true;
-        onComplete(buildTrialMetrics([], trackingFramesRef.current));
+        onCompleteRef.current(buildTrialMetrics([], trackingFramesRef.current));
       }
     };
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [exercise.engineKind, exercise.subMode, config, isPractice, onComplete, theme]);
+  }, [exercise.engineKind, exercise.subMode, config, isPractice]);
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = arenaRef.current?.getBoundingClientRect();
@@ -428,15 +574,34 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
       crosshairElRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
 
+    if (exercise.engineKind === 'tracking') {
+      const now = performance.now();
+      if (now - lastRecordedMoveMsRef.current >= 32) {
+        lastRecordedMoveMsRef.current = now;
+        recorder.record('pointer_move', {
+          nowMs: now,
+          stimulusId: 'track-stream',
+          payload: {
+            x: Math.round(x),
+            y: Math.round(y),
+            tx: Math.round(targetLivePosRef.current.x),
+            ty: Math.round(targetLivePosRef.current.y),
+          },
+        });
+      }
+      return;
+    }
+
     if (exercise.engineKind === 'target_acquisition' && !awaitingAnchor) {
       const now = performance.now();
       const elapsed = recorder.getElapsedMs(now);
       trajRef.current.push({ x, y, t: elapsed });
-      if (trajRef.current.length === 1) {
+      if (trajRef.current.length === 1 || now - lastRecordedMoveMsRef.current >= 16) {
+        lastRecordedMoveMsRef.current = now;
         recorder.record('pointer_move', {
           nowMs: now,
           stimulusId: `t-${trialIndex}`,
-          payload: { x, y },
+          payload: { x: Math.round(x), y: Math.round(y) },
         });
       }
       const liveTarget = targetLivePosRef.current;
@@ -462,35 +627,51 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     if (exercise.engineKind === 'tracking') return;
 
     if (exercise.engineKind === 'clicking_cadence') {
-      if (trialsRef.current.length > trialIndex) return;
-      clickTimestampsRef.current.push(now);
-      const isNoGo = cadenceState === 'locked';
-      const correct = cadenceState === 'active';
+      const stepIdx = cadenceStepRef.current;
+      const curState = cadenceStateRef.current;
+      if (cadenceDoneStepRef.current >= stepIdx || completedRef.current) return;
+
       const rt = now - stimStartMsRef.current;
+      const isNoGo = curState === 'locked';
 
       recorder.record('pointer_down', {
         nowMs: now,
-        stimulusId: `cad-${trialIndex}`,
-        actualAction: 'click',
-        payload: { cadenceState, rt },
+        stimulusId: `cad-${stepIdx}`,
+        actualAction: curState === 'active' ? 'click_go' : 'click_early_or_stop',
+        payload: { cadenceState: curState, rt },
       });
 
-      trialsRef.current.push({
-        trialIndex,
-        correct,
-        falseAlarm: isNoGo || cadenceState === 'wait',
-        isNoGo,
-        responseTimeMs: correct ? rt : undefined,
-      });
-      if (correct) {
+      cadenceDoneStepRef.current = stepIdx;
+      window.clearTimeout(cadenceActiveTimersRef.current.cue);
+      window.clearTimeout(cadenceActiveTimersRef.current.next);
+
+      if (curState === 'active') {
+        cadenceBurstSecRef.current += Math.max(0.05, rt / 1000);
+        clickTimestampsRef.current.push(now);
+        addRipple(x, y, rt < 280 ? 'bullseye' : 'hit');
+        playTactileSound(rt < 280 ? 'bullseye' : 'hit', audioOn);
         setStreak((s) => s + 1);
-        playTactileSound('hit', audioOn);
-        setFeedback(`${Math.round(rt)} ms`);
+        trialsRef.current.push({
+          trialIndex: stepIdx,
+          correct: true,
+          responseTimeMs: rt,
+        });
+        setFeedback(`Clean Click • ${Math.round(rt)} ms`);
       } else {
         setStreak(0);
+        addRipple(x, y, 'miss');
         playTactileSound('miss', audioOn);
-        setFeedback('Locked / Off-window!');
+        trialsRef.current.push({
+          trialIndex: stepIdx,
+          correct: false,
+          falseAlarm: true,
+          isNoGo,
+          responseTimeMs: isNoGo ? undefined : 40,
+        });
+        setFeedback(isNoGo ? 'False Alarm on STOP!' : 'Too Early — Wait for GREEN!');
       }
+
+      cadenceScheduleRef.current?.(stepIdx + 1);
       return;
     }
 
@@ -513,7 +694,12 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
     const dx = x - liveTarget.x;
     const dy = y - liveTarget.y;
     const endpointError = Math.hypot(dx, dy);
-    const hit = !target.isDecoy && endpointError <= radius;
+    const inTarget =
+      exercise.subMode === 'precision_hex'
+        ? Math.abs((dx + dy) * Math.SQRT1_2) <= radius &&
+          Math.abs((dy - dx) * Math.SQRT1_2) <= radius
+        : endpointError <= radius;
+    const hit = !target.isDecoy && inTarget;
     const bullseye = hit && endpointError <= radius * 0.35;
 
     if (!target.isDecoy) {
@@ -546,7 +732,17 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
       stimulusId: `t-${trialIndex}`,
       expectedAction: target.isDecoy ? 'withhold' : 'click_target',
       actualAction: hit ? 'hit' : 'miss',
-      payload: { x, y, dx, dy, endpointError, rt, outcomeType },
+      payload: {
+        x,
+        y,
+        startX: startPointRef.current.x,
+        startY: startPointRef.current.y,
+        dx,
+        dy,
+        endpointError,
+        rt,
+        outcomeType,
+      },
     });
 
     if (lastErrorTrialRef.current === trialIndex - 1 && hit) {
@@ -563,6 +759,7 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
       trialIndex,
       blockIndex: Math.min(2, Math.floor((trialIndex / totalTrials) * 3)),
       correct: hit,
+      missed: !target.isDecoy && !hit,
       falseAlarm: target.isDecoy,
       isNoGo: target.isDecoy,
       responseTimeMs: hit ? rt : undefined,
@@ -619,17 +816,13 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
         onPointerMove={handlePointerMove}
         onPointerDown={handleArenaPointerDown}
         style={{ width: ARENA_W, height: ARENA_H }}
-        className="relative cursor-none select-none overflow-hidden rounded-xl border border-[#292F3B] bg-[#0B0D12]"
+        className="gpl-arena-grid relative cursor-none select-none overflow-hidden rounded-xl border border-[#2D3546] bg-[#0B0D12] shadow-[inset_0_0_60px_rgba(0,0,0,0.65)]"
       >
-        {/* Subtle tactical range grid */}
-        <div
-          className="pointer-events-none absolute inset-0 opacity-15"
-          style={{
-            backgroundImage:
-              'linear-gradient(to right, #292F3B 1px, transparent 1px), linear-gradient(to bottom, #292F3B 1px, transparent 1px)',
-            backgroundSize: '40px 40px',
-          }}
-        />
+        {/* Corner tactical range brackets */}
+        <div className="pointer-events-none absolute left-3 top-3 h-4 w-4 border-l-2 border-t-2 border-[#4D8DFF]/40" />
+        <div className="pointer-events-none absolute right-3 top-3 h-4 w-4 border-r-2 border-t-2 border-[#4D8DFF]/40" />
+        <div className="pointer-events-none absolute bottom-3 left-3 h-4 w-4 border-b-2 border-l-2 border-[#4D8DFF]/40" />
+        <div className="pointer-events-none absolute bottom-3 right-3 h-4 w-4 border-b-2 border-r-2 border-[#4D8DFF]/40" />
 
         {/* Custom GPU-accelerated FPS Crosshair */}
         <CustomCrosshairOverlay
@@ -683,15 +876,20 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
               height: target.size,
               transform: exercise.subMode === 'precision_hex' ? 'rotate(45deg)' : undefined,
               borderRadius: exercise.subMode === 'precision_hex' ? '6px' : '9999px',
-              borderColor: target.isDecoy ? '#F16B72' : theme.border,
-              backgroundColor: target.isDecoy ? 'rgba(241, 107, 114, 0.28)' : theme.fill,
-              boxShadow: `0 0 ${Math.round(windowPct * 0.16)}px ${
-                target.isDecoy ? 'rgba(241,107,114,0.5)' : theme.glow
+              borderColor: target.isDecoy ? '#F16B72' : validTargetTheme.border,
+              backgroundColor: target.isDecoy ? 'rgba(241, 107, 114, 0.28)' : validTargetTheme.fill,
+              boxShadow: `0 0 12px ${
+                target.isDecoy ? 'rgba(241,107,114,0.5)' : validTargetTheme.glow
               }`,
             }}
             className="pointer-events-none absolute flex items-center justify-center border-2"
           >
-            <div className="h-1.5 w-1.5 rounded-full bg-white" />
+            <div
+              className="flex items-center justify-center rounded-full border border-white/35"
+              style={{ width: Math.max(8, Math.round(target.size * 0.42)), height: Math.max(8, Math.round(target.size * 0.42)) }}
+            >
+              <div className="h-1.5 w-1.5 rounded-full bg-white" />
+            </div>
           </div>
         )}
 
@@ -713,7 +911,7 @@ export const MouseTaskArena: React.FC<ArenaProps> = ({
                 : 'WAIT'}
             </div>
             <p className="text-xs text-[#9299A8]">
-              Click ONLY when ring turns GREEN. Do not click on RED HOLD cues.
+              Random WAIT timing precedes every cue: click cleanly when ring turns GREEN, hold fire when RED STOP appears.
             </p>
           </div>
         )}

@@ -156,12 +156,11 @@ export const CalibrationPanel: React.FC<{ onSaved?: () => void }> = ({ onSaved }
     if (cursorStep + 1 < cursorTargets.length) {
       setCursorStep((s) => s + 1);
     } else {
-      const rect = arenaRef.current?.getBoundingClientRect();
       setCalibration((prev) => ({
         ...prev,
         cursorAlignmentVerified: true,
-        usableAreaWidth: Math.round(rect?.width ?? detectedScreen.windowWidth),
-        usableAreaHeight: Math.round(rect?.height ?? detectedScreen.windowHeight),
+        usableAreaWidth: Math.round(window.innerWidth || detectedScreen.windowWidth),
+        usableAreaHeight: Math.round(window.innerHeight || detectedScreen.windowHeight),
         windowFocusVerified: document.hasFocus(),
         calibratedAt: new Date().toISOString(),
       }));
@@ -382,9 +381,15 @@ export const CalibrationPanel: React.FC<{ onSaved?: () => void }> = ({ onSaved }
                   <label className="block text-[#9299A8]">{label}</label>
                   <input
                     type="text"
+                    readOnly
                     value={keyboard[field]}
-                    onChange={(e) => setKeyboard({ ...keyboard, [field]: e.target.value })}
-                    className="mt-0.5 w-full rounded border border-[#292F3B] bg-[#11141B] px-2 py-1 text-xs text-[#F1F3F7]"
+                    onKeyDown={(e) => {
+                      e.preventDefault();
+                      setKeyboard({ ...keyboard, [field]: e.code });
+                    }}
+                    title="Click and press any key to bind"
+                    placeholder="Click & press key..."
+                    className="mt-0.5 w-full cursor-pointer rounded border border-[#292F3B] bg-[#11141B] px-2 py-1 text-xs text-[#F1F3F7] focus:border-[#4D8DFF] focus:outline-none"
                   />
                 </div>
               ))}

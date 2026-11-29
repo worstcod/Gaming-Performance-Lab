@@ -116,4 +116,16 @@ describe('Metric Calculator & Trajectory Math', () => {
     expect(switchCost?.value).toBeGreaterThan(0);
     expect(drift?.value).toBe(-50);
   });
+
+  it('counts anticipatory <100ms responses even when marked falseAlarm/incorrect', () => {
+    const metrics = buildTrialMetrics([
+      { trialIndex: 0, correct: false, falseAlarm: true, responseTimeMs: 40 },
+      { trialIndex: 1, correct: true, responseTimeMs: 220 },
+      { trialIndex: 2, correct: true, responseTimeMs: 260 },
+    ]);
+    const ant = metrics.find((m) => m.name === 'anticipatory_count');
+    const med = metrics.find((m) => m.name === 'median_rt_ms');
+    expect(ant?.value).toBe(1);
+    expect(med?.value).toBe(240);
+  });
 });

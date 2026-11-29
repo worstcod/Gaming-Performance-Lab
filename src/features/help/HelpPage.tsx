@@ -16,7 +16,7 @@ import {
   DOMAIN_LABELS,
   DOMAIN_WEIGHTS,
 } from '../../core/analytics-engine/scoringEngine';
-import { Badge, Card, SectionHeader } from '../../components/ui';
+import { Badge, Card, SectionHeader, TestInfoTooltip } from '../../components/ui';
 
 type HelpSectionId =
   | 'overview'
@@ -61,7 +61,7 @@ const INDEX_ENTRIES: IndexEntry[] = [
     id: 'tasks',
     num: '04',
     title: 'All Assessment Tasks',
-    subtitle: '32 2D tasks + 3D FPS Range',
+    subtitle: `${EXERCISE_REGISTRY.length} 2D tasks + 6 3D modes`,
     icon: Layers,
   },
   {
@@ -75,7 +75,7 @@ const INDEX_ENTRIES: IndexEntry[] = [
     id: 'diagnostics',
     num: '06',
     title: 'Diagnostics & Adaptation',
-    subtitle: '11 rules, confidence & progression',
+    subtitle: '12 rules, confidence & progression',
     icon: Wrench,
   },
   {
@@ -299,6 +299,36 @@ const COMPLETE_METRIC_DOCS: MetricFormulaEntry[] = [
     meaning: 'Measures true 3D camera flick precision and tracking lock inside the target angular cone.',
     limitations: 'Requires Windows Enhance Pointer Precision OFF for physical cm/360° consistency.',
   },
+  {
+    id: 'fitts_throughput',
+    name: "Fitts's Law Index of Difficulty & Throughput",
+    unit: 'bits/s',
+    category: 'Mouse Kinematics',
+    formula: 'ID = log2(D / W + 1); Throughput = mean(ID_i / MT_i_sec)',
+    howMeasured: 'Computed from reconstructed start-to-target distance D, target diameter W, and movement time MT_i on each valid hit trial (dist >= 15px, RT >= 100ms).',
+    meaning: 'Combines target size, flick distance, and speed into a single motor-information rate that exposes sensitivity-mismatch slopes.',
+    limitations: 'Applies to ballistic 2D acquisition trials with non-zero travel distance and recorded cursor onset.',
+  },
+  {
+    id: 'counter_strafe_vel',
+    name: 'Counter-Strafe Stop Time & Moving-Shot Rate',
+    unit: 'ms / %',
+    category: 'Keyboard Execution',
+    formula: 'StopTime = t(enter |v|<=14) - t(stopCue); MovingShot% = (trials_shot_while_moving / trials) × 100',
+    howMeasured: 'Requires building strafe velocity (|v| >= 35), tracks true braking time until |v| <= 14, and penalizes idle/premature moving shots.',
+    meaning: 'Directly measures tactical shooter counter-strafe braking and trigger discipline.',
+    limitations: 'Uses a calibrated physics envelope (deadzone |v| <= 14); real engine deceleration curves vary per game title.',
+  },
+  {
+    id: 'search_flanker_cost',
+    name: 'Conjunction Search Slope & Flanker Cost',
+    unit: 'ms/item / ms',
+    category: 'Visual & Cognitive',
+    formula: 'SearchSlope = slope(RT ~ SetSize across 8, 14, 20); FlankerCost = median(Incongruent RT) - median(Congruent RT)',
+    howMeasured: 'Cycles conjunction set sizes (8/14/20) and congruent vs incongruent flanker arrow conditions across trials.',
+    meaning: 'Quantifies serial visual scanning efficiency and distractor conflict resolution overhead independently of base motor speed.',
+    limitations: 'Requires valid correct hits across multiple set sizes or both congruency conditions.',
+  },
 ];
 
 export const HelpPage: React.FC = () => {
@@ -322,7 +352,7 @@ export const HelpPage: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Help, Complete Manual & Scientific Reference"
-        subtitle="Indexed encyclopedia covering what Gaming Performance Lab is, how it is built, every section, all 35+ tasks, every metric formula, and how to use it to improve."
+        subtitle={`Indexed encyclopedia covering architecture, every app section, all ${EXERCISE_REGISTRY.length} 2D tasks + 6 3D Range modes (${EXERCISE_REGISTRY.length + 6} total), every metric formula, and improvement playbooks.`}
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -488,15 +518,16 @@ export const HelpPage: React.FC = () => {
               </h2>
               <div className="mt-4 space-y-3 text-xs">
                 {[
-                  ['1. Overview', 'Shows active player, Integrated Score (with provisional status), domain bars, top diagnostic bottleneck, recent sessions, and one-click Recommended Next Action.'],
-                  ['2. Assessment', '2D Assessment Lab across all 8 domains + 4-Stage FPS Combat Gauntlet + custom trial/difficulty tuner. Every test includes an (i) hover info icon, optional practice round, countdown, interruption guards (focus loss, resize >100px, ESC), and post-session Target Impact Dispersion Map.'],
-                  ['3. 3D Range', 'Dedicated 3D camera-rotation range completely separate from 2D cursor space. Supports Pointer Lock (raw movementX/Y) and Unlocked 3D Aim fallback, Valorant/CS2/Apex/OW2 yaw presets, live cm/360° & eDPI readout, and persisted 3D history.'],
-                  ['4. Training', 'Personalized priority queue linked to diagnostic findings, all trainable exercises, difficulty progression chart & adjustment log, and Reassessment/Transfer center (Alternate Forms + Unfamiliar Transfer).'],
-                  ['5. Performance', 'Deep analytics: Rule-based Diagnostic Findings, Domain Bar Breakdown, Historical Trends & Session-to-Session Comparator, Speed–Accuracy Scatter Plot, Error Distribution, and Dual-Task/Transfer summary.'],
+                  ['1. Overview', 'Shows active player, Integrated Score (with provisional status), domain bars, top diagnostic bottleneck, Quick Aim Warmup launcher, combined Assessment + Training activity feed, and Recommended Next Action.'],
+                  ['2. Assessment', `2D Assessment Lab across all 8 domains (${EXERCISE_REGISTRY.length} tasks) + 4-Stage FPS Combat Gauntlet with Unified Scorecard + Pre-Session Readiness Context Tag. Every test includes an (i) info tooltip, optional practice round, interruption guards, Target Impact Dispersion, and Cursor Movement & Displacement Trajectory.`],
+                  ['3. 3D Range', 'Dedicated 3D camera-rotation range isolated from 2D cursor space: Gridshot, Strafing Tracking, Head-Level Micro-Flick, Corner-Peek Go/No-Go, Spray/Recoil Control, and Sensitivity A/B Finder (0.85×/1.00×/1.15×) with persisted cm/360° & FOV settings plus post-run 3D Crosshair Sweep Map.'],
+                  ['4. Training', 'Personalized priority queue linked to diagnostic findings, all trainable exercises, training performance + difficulty progression chart & adjustment log, and Reassessment/Transfer center (Alternate Forms + Unfamiliar Transfer).'],
+                  ['5. Performance', 'Deep analytics: Rule-based Diagnostic Findings, Domain Bar Breakdown, Historical Trends & Same-Task Comparator, Speed–Accuracy Scatter Plot, Error Distribution, Trial-by-Trial Mouse Path Replay, 8-Direction Polar Aim Radar, and Fitts\'s Law Throughput (bits/s).'],
                   ['6. Reports', 'Formatted printable PDF report export, full JSON player bundle export/import (Zod-validated), and local SQLite snapshot backup & restore (creates automatic pre-restore safety backup).'],
-                  ['7. Player Profile', 'Create/switch/delete isolated local profiles, customize FPS Crosshair (style, color, size), target color theme, tactile audio FX, configure Display/Mouse/Keyboard, and run interactive 5-point cursor + frame-cadence + key calibration.'],
-                  ['8. Help & Guide', 'This complete indexed manual and formula reference.'],
+                  ['7. Player Profile', 'Create/switch/delete isolated local profiles, customize FPS Crosshair (style, color, size), target color theme, tactile audio FX, configure Display/Mouse/Keyboard via key-capture bindings, and run interactive cursor + frame-cadence calibration.'],
+                  ['8. Help & Guide', 'This complete indexed manual, per-task measurement specification, and formula reference.'],
                   ['9. Settings', 'Inspect exact local DB/backup paths, adjust event flush batch size & default mode, and review scientific/privacy boundaries.'],
+                  ['10. Install Desktop App (Web Demo)', 'Explains Web Demo limits (6 playable 2D tasks + 3D preview stored in localStorage) versus the offline Windows Desktop App (all 38 2D tasks + 6 3D modes + SQLite + PDF/JSON exports).'],
                 ].map(([title, desc]) => (
                   <div key={title} className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3.5">
                     <div className="font-semibold text-[#F1F3F7]">{title}</div>
@@ -512,10 +543,10 @@ export const HelpPage: React.FC = () => {
               <Card elevated>
                 <Badge tone="purple">SECTION 04 • COMPLETE TASK CATALOG</Badge>
                 <h2 className="mt-2 text-lg font-semibold text-[#F1F3F7]">
-                  All {EXERCISE_REGISTRY.length} 2D Tasks + 3 Dedicated 3D Range Modes
+                  All {EXERCISE_REGISTRY.length} 2D Tasks + 6 Dedicated 3D Range Modes ({EXERCISE_REGISTRY.length + 6} Total)
                 </h2>
                 <p className="mt-1 text-xs text-[#9299A8]">
-                  Generated directly from the active exercise registry. Hover any <strong>i</strong> icon on a test card to view its instructions and checks anytime.
+                  Generated directly from the active registry. Every test specifies what construct it measures, how it executes, default pacing parameters, and measurement limits. Hover any <strong>i</strong> icon for quick steps.
                 </p>
               </Card>
 
@@ -529,27 +560,51 @@ export const HelpPage: React.FC = () => {
                       </h3>
                       <Badge tone="blue">Weight {Math.round(DOMAIN_WEIGHTS[dom] * 100)}%</Badge>
                     </div>
-                    <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 text-xs">
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 text-xs">
                       {list.map((ex) => (
                         <div
                           key={ex.id}
-                          className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3"
+                          className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3.5 space-y-1.5"
                         >
-                          <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-start justify-between gap-2">
                             <span className="font-semibold text-[#F1F3F7]">{ex.name}</span>
-                            <Badge
-                              tone={
-                                ex.variant === 'alternate'
-                                  ? 'purple'
-                                  : ex.variant === 'transfer'
-                                  ? 'amber'
-                                  : 'neutral'
-                              }
-                            >
-                              {ex.variant}
-                            </Badge>
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <Badge
+                                tone={
+                                  ex.variant === 'alternate'
+                                    ? 'purple'
+                                    : ex.variant === 'transfer'
+                                    ? 'amber'
+                                    : 'neutral'
+                                }
+                              >
+                                {ex.variant}
+                              </Badge>
+                              <TestInfoTooltip
+                                title={ex.name}
+                                about={ex.shortDescription}
+                                checks={`${ex.purpose} (${ex.scientificConstruct})`}
+                                howToDo={ex.instructions}
+                              />
+                            </div>
                           </div>
-                          <p className="mt-1 text-[#9299A8]">{ex.purpose}</p>
+                          <p className="text-[#9299A8]">
+                            <strong className="text-[#7AAEFF]">Measures: </strong>
+                            {ex.scientificConstruct} — {ex.purpose}
+                          </p>
+                          <p className="text-[#9299A8]">
+                            <strong className="text-[#35C98B]">How it runs: </strong>
+                            {ex.instructions.join(' ')}
+                          </p>
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#292F3B]/60 pt-1.5 text-[11px] text-[#9299A8]">
+                            <span>
+                              Defaults: {ex.defaultConfig.trialCount} trials • {ex.defaultConfig.durationSec}s • {ex.defaultConfig.responseWindowMs}ms cap
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-[#E7AC50]">
+                            <strong>Limit: </strong>
+                            {ex.limitationsNote}
+                          </p>
                         </div>
                       ))}
                     </div>
@@ -559,21 +614,70 @@ export const HelpPage: React.FC = () => {
 
               <Card>
                 <h3 className="mb-2 text-sm font-semibold text-[#F1F3F7]">
-                  3D FPS Range Modes (Isolated Camera-Rotation Space)
+                  6 Dedicated 3D FPS Range Modes (Isolated Camera-Rotation Space)
                 </h3>
                 <div className="grid grid-cols-1 gap-2.5 md:grid-cols-3 text-xs">
-                  <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
-                    <div className="font-semibold text-[#F1F3F7]">3D Target Switching (Gridshot)</div>
-                    <p className="mt-1 text-[#9299A8]">3 simultaneous 3D spheres across yaw, pitch, and depth for rapid target chaining.</p>
-                  </div>
-                  <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
-                    <div className="font-semibold text-[#F1F3F7]">3D Strafing Sphere Tracking</div>
-                    <p className="mt-1 text-[#9299A8]">Continuous 3D lateral + depth strafing measuring lock-on % and angular error (°).</p>
-                  </div>
-                  <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
-                    <div className="font-semibold text-[#F1F3F7]">3D Head-Level Micro-Flick</div>
-                    <p className="mt-1 text-[#9299A8]">Horizon head-height targets drilling horizontal crosshair placement and micro-flicks.</p>
-                  </div>
+                  {[
+                    {
+                      name: '3D Target Switching (Gridshot)',
+                      dur: '30s',
+                      measures: '3D Accuracy (%), Median 3D Acquisition (ms), Mean Angular Offset (°), Hits/sec, Total Angular Sweep (°).',
+                      how: '3 simultaneous 3D spheres distributed across yaw, pitch, and depth; chain hits without returning to center.',
+                    },
+                    {
+                      name: '3D Strafing Sphere Tracking',
+                      dur: '25s',
+                      measures: '3D Lock-On Time (%), Mean 3D Angular Error (°), Configured cm/360°.',
+                      how: 'Smoothly track a sphere moving laterally and in depth using camera rotation without clicking.',
+                    },
+                    {
+                      name: '3D Head-Level Micro-Flick',
+                      dur: '30s',
+                      measures: 'Horizontal 3D Accuracy (%), Micro-Flick Acquisition (ms), Mean Angular Offset (°), Hits/sec.',
+                      how: 'Single targets spawn near horizon head-height with subtle vertical elevation shifts.',
+                    },
+                    {
+                      name: '3D Corner-Peek & Go/No-Go',
+                      dur: '30s',
+                      measures: 'Peek Reaction (ms), Accuracy (%), Friendly Fire Errors (false_starts), Head/Torso hit detection.',
+                      how: 'Hostile silhouettes swing from behind 3D corner cover pillars; hold fire on green FRIENDLY silhouettes.',
+                    },
+                    {
+                      name: '3D Spray / Recoil Control',
+                      dur: '25s',
+                      measures: 'Spray Control Accuracy (%), Mean Spray Angular Spread (°), Sustained Hits/sec.',
+                      how: 'Hold Left-Click to fire auto bursts while pulling downward & countering horizontal sway kick.',
+                    },
+                    {
+                      name: '3D Sensitivity A/B Finder',
+                      dur: '36s',
+                      measures: 'Per-block Accuracy (%) and Median Acquisition (ms) across 0.85×, 1.00×, and 1.15× sensitivity multipliers.',
+                      how: 'Runs three consecutive 12s sensitivity blocks and compares speed + precision side by side with 1-click Apply.',
+                    },
+                  ].map((m3) => (
+                    <div key={m3.name} className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3 space-y-1.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <span className="font-semibold text-[#F1F3F7]">{m3.name}</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Badge tone="purple">{m3.dur}</Badge>
+                          <TestInfoTooltip
+                            title={m3.name}
+                            about={m3.how}
+                            checks={m3.measures}
+                            howToDo={[m3.how, 'Press ESC anytime to pause (pauses clock) or Save & Finish.']}
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[#9299A8]">
+                        <strong className="text-[#7AAEFF]">Measures: </strong>
+                        {m3.measures}
+                      </p>
+                      <p className="text-[#9299A8]">
+                        <strong className="text-[#35C98B]">How: </strong>
+                        {m3.how}
+                      </p>
+                    </div>
+                  ))}
                 </div>
               </Card>
             </div>
@@ -599,32 +703,40 @@ export const HelpPage: React.FC = () => {
                 </div>
               </Card>
 
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {filteredMetrics.map((m) => (
-                  <Card key={m.id}>
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className="text-sm font-semibold text-[#F1F3F7]">{m.name}</h3>
-                      <Badge tone="blue">{m.unit}</Badge>
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-[#7AAEFF]">{m.category}</div>
-                    <div className="mt-2 rounded border border-[#292F3B] bg-[#11141B] p-2 font-mono text-[11px] text-[#35C98B]">
-                      {m.formula}
-                    </div>
-                    <p className="mt-2 text-xs text-[#9299A8]">
-                      <strong className="text-[#F1F3F7]">How measured: </strong>
-                      {m.howMeasured}
-                    </p>
-                    <p className="mt-1 text-xs text-[#9299A8]">
-                      <strong className="text-[#F1F3F7]">Why it matters: </strong>
-                      {m.meaning}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#E7AC50]">
-                      <strong>Limit: </strong>
-                      {m.limitations}
-                    </p>
-                  </Card>
-                ))}
-              </div>
+              {filteredMetrics.length === 0 ? (
+                <Card>
+                  <p className="py-4 text-center text-xs text-[#9299A8]">
+                    No metrics matched &ldquo;{metricQuery}&rdquo;. Try searching Fitts, Counter-Strafe, d&apos;, or RMSE.
+                  </p>
+                </Card>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  {filteredMetrics.map((m) => (
+                    <Card key={m.id}>
+                      <div className="flex items-center justify-between gap-2">
+                        <h3 className="text-sm font-semibold text-[#F1F3F7]">{m.name}</h3>
+                        <Badge tone="blue">{m.unit}</Badge>
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-[#7AAEFF]">{m.category}</div>
+                      <div className="mt-2 rounded border border-[#292F3B] bg-[#11141B] p-2 font-mono text-[11px] text-[#35C98B]">
+                        {m.formula}
+                      </div>
+                      <p className="mt-2 text-xs text-[#9299A8]">
+                        <strong className="text-[#F1F3F7]">How measured: </strong>
+                        {m.howMeasured}
+                      </p>
+                      <p className="mt-1 text-xs text-[#9299A8]">
+                        <strong className="text-[#F1F3F7]">Why it matters: </strong>
+                        {m.meaning}
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#E7AC50]">
+                        <strong>Limit: </strong>
+                        {m.limitations}
+                      </p>
+                    </Card>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -659,7 +771,7 @@ export const HelpPage: React.FC = () => {
 
               <Card>
                 <h3 className="text-base font-semibold text-[#F1F3F7]">
-                  All 11 Rule-Based Diagnostic Triggers
+                  All 12 Rule-Based Diagnostic Triggers
                 </h3>
                 <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2 text-xs text-[#9299A8]">
                   <div>• <strong>Tracking Instability:</strong> Time on target &lt; 68% (corroborated if stationary precision &gt;= 82%).</div>
@@ -673,6 +785,7 @@ export const HelpPage: React.FC = () => {
                   <div>• <strong>Keyboard Execution:</strong> Directional / chord accuracy &lt; 82%.</div>
                   <div>• <strong>Timing Error:</strong> Anticipatory coincidence absolute error &gt; 75 ms.</div>
                   <div>• <strong>Consistency Problem:</strong> Block-3 vs Block-1 drift &lt;= -8% or RT CV &gt; 26%.</div>
+                  <div>• <strong>Decision Priority / Conflict:</strong> Decision accuracy &lt; 82% or resolution RT &gt; 850 ms.</div>
                 </div>
               </Card>
 

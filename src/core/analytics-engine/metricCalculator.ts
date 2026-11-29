@@ -276,18 +276,22 @@ export function buildTrialMetrics(
     }
 
     // Reaction & acquisition times (with documented <100ms anticipatory filtering)
-    const rawRts = trials
+    const allTimedRts = trials
+      .filter((t) => typeof t.responseTimeMs === 'number')
+      .map((t) => t.responseTimeMs as number);
+    const correctRts = trials
       .filter((t) => t.correct && typeof t.responseTimeMs === 'number')
       .map((t) => t.responseTimeMs as number);
-    if (rawRts.length > 0) {
-      const { validTimes, anticipatoryCount } = filterReactionTimes(rawRts);
+    if (allTimedRts.length > 0) {
+      const { anticipatoryCount } = filterReactionTimes(allTimedRts);
+      const { validTimes } = filterReactionTimes(correctRts);
       metrics.push(
         makeMetric(
           'anticipatory_count',
           'Anticipatory Responses (<100ms)',
           anticipatoryCount,
           'count',
-          rawRts.length
+          allTimedRts.length
         )
       );
       if (validTimes.length > 0) {

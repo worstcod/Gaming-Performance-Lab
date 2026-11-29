@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Archive, Download, FileText, RotateCcw, Upload } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
-import { computeDomainSummaries, DOMAIN_LABELS } from '../../core/analytics-engine/scoringEngine';
+import { computeDomainSummaries, DOMAIN_SHORT_LABELS } from '../../core/analytics-engine/scoringEngine';
 import { PlayerExportBundleSchema } from '../../types/models';
 import { getGplApi, IS_WEB_DEMO } from '../../services/gplClient';
 import { buildPdfReportBase64 } from '../../services/pdfReportService';
@@ -216,7 +216,7 @@ export const ReportsPage: React.FC = () => {
             <div className="mt-2 grid grid-cols-2 gap-1.5 text-[#9299A8]">
               {domainScores.map((d) => (
                 <div key={d.domain} className="flex justify-between pr-2">
-                  <span>{DOMAIN_LABELS[d.domain].split(' ')[0]}:</span>
+                  <span>{DOMAIN_SHORT_LABELS[d.domain]}:</span>
                   <span className="tabular-nums text-[#F1F3F7]">
                     {d.score !== null ? `${d.score}/100` : '—'}
                   </span>

@@ -10,6 +10,7 @@ import {
   TrialSummaryInput,
 } from '../../../core/analytics-engine/metricCalculator';
 import { createSeededRng } from '../../../core/assessment-engine/exerciseRegistry';
+import { enforceMinSeparation2D } from '../../../core/utils/spatialPlacement';
 import { Badge } from '../../../components/ui';
 import {
   CustomCrosshairOverlay,
@@ -131,15 +132,17 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
         expectedAction: chosen.code,
       });
 
+      const expectedPhase = currentPhase;
       window.setTimeout(() => {
         if (
+          currentPhase === expectedPhase &&
           currentPromptRef.current &&
           currentPromptRef.current.presentedAt === now &&
           !currentPromptRef.current.resolved
         ) {
           currentPromptRef.current.resolved = true;
           const targetList =
-            currentPhase === 'keyboard_single' ? kbSingleTrialsRef.current : dualKbTrialsRef.current;
+            expectedPhase === 'keyboard_single' ? kbSingleTrialsRef.current : dualKbTrialsRef.current;
           targetList.push({
             trialIndex: targetList.length,
             correct: false,
@@ -158,6 +161,7 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
       promptInterval = window.setInterval(spawnKbPrompt, 2000);
     };
 
+    let lastRemSec = -1;
     const tick = (now: number) => {
       const elapsedPhase = now - phaseStart;
       const tSec = now / 1000;
@@ -185,7 +189,10 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
       }
 
       const remSec = Math.max(0, Math.ceil((phaseMs - elapsedPhase) / 1000));
-      setPhaseTimerText(`${remSec}s`);
+      if (remSec !== lastRemSec) {
+        lastRemSec = remSec;
+        setPhaseTimerText(`${remSec}s`);
+      }
 
       if (elapsedPhase >= phaseMs) {
         if (currentPhase === 'mouse_single') {
@@ -205,27 +212,27 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
             const mouseSingleInZone =
               mouseSingleFramesRef.current.length > 0
                 ? (mouseSingleFramesRef.current.filter((f) => f.inZone).length /
-                    mouseSingleFramesRef.current.length) *
-                  100
+                  mouseSingleFramesRef.current.length) *
+                100
                 : 0;
             const dualMouseInZone =
               dualFramesRef.current.length > 0
                 ? (dualFramesRef.current.filter((f) => f.inZone).length /
-                    dualFramesRef.current.length) *
-                  100
+                  dualFramesRef.current.length) *
+                100
                 : 0;
 
             const kbSingleAcc =
               kbSingleTrialsRef.current.length > 0
                 ? (kbSingleTrialsRef.current.filter((t) => t.correct).length /
-                    kbSingleTrialsRef.current.length) *
-                  100
+                  kbSingleTrialsRef.current.length) *
+                100
                 : 0;
             const dualKbAcc =
               dualKbTrialsRef.current.length > 0
                 ? (dualKbTrialsRef.current.filter((t) => t.correct).length /
-                    dualKbTrialsRef.current.length) *
-                  100
+                  dualKbTrialsRef.current.length) *
+                100
                 : 0;
 
             const singleCompositeAcc = mean([mouseSingleInZone, kbSingleAcc]);
@@ -284,11 +291,15 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
     const speed = config.targetSpeedPxPerSec || 185;
     const startMs = performance.now();
     let rafId = 0;
+    let cycleTimer = 0;
     let armTimer = 0;
+    let hazardEvalTimer = 0;
+    let lastFpsRemSec = -1;
+    let cycleCount = 0;
 
-    const cycleInterval = window.setInterval(() => {
+    const runCycle = () => {
       const elapsed = performance.now() - startMs;
-      if (elapsed >= totalMs) return;
+      if (elapsed >= totalMs || completedRef.current) return;
 
       if (jumpActiveRef.current && !jumpClearedRef.current) {
         fpsScoreRef.current.push({ trialIndex: fpsScoreRef.current.length, correct: false, missed: true });
@@ -299,24 +310,34 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
         setStreak(0);
       }
 
+      cycleCount += 1;
       const nextHazard = Math.floor(rng() * 3);
-      const nextJump = rng() > 0.5;
+      const nextJump = !isTransfer && rng() > 0.5;
       const nextLock = rng() > 0.25;
       hazardLaneRef.current = nextHazard;
       jumpActiveRef.current = nextJump;
       jumpClearedRef.current = false;
       lockWindowOpenRef.current = nextLock;
       lockClickedRef.current = false;
-
-      if (nextLock) playTactileSound('lock', audioOn);
+      const cycleNow = performance.now();
+      if (nextLock) {
+        lockWindowOpenedAtRef.current = cycleNow;
+        playTactileSound('lock', audioOn);
+      }
+      recorder.record('stimulus_presented', {
+        nowMs: cycleNow,
+        stimulusId: `fps-${cycleCount}`,
+        expectedAction: nextLock ? 'shoot_weakpoint' : 'dodge_hazard',
+        payload: { hazardLane: nextHazard, jump: nextJump, lockOpen: nextLock, isTransfer },
+      });
 
       const lockPct =
         fpsTrackingRef.current.length > 0
           ? Math.round(
-              (fpsTrackingRef.current.filter((f) => f.inZone).length /
-                fpsTrackingRef.current.length) *
-                100
-            )
+            (fpsTrackingRef.current.filter((f) => f.inZone).length /
+              fpsTrackingRef.current.length) *
+            100
+          )
           : 100;
 
       setFpsPhaseInfo({
@@ -327,13 +348,16 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
         liveLockPct: lockPct,
       });
 
-      // Telegraph warning (0.85s) -> armed lethal lane sweep
+      window.clearTimeout(armTimer);
+      window.clearTimeout(hazardEvalTimer);
+
       armTimer = window.setTimeout(() => {
         if (completedRef.current) return;
         setFpsPhaseInfo((prev) => ({ ...prev, hazardArmed: true }));
-      }, 850);
+      }, isTransfer ? 680 + rng() * 280 : 850);
 
-      window.setTimeout(() => {
+      const cycleGapMs = isTransfer ? 1700 + rng() * 1000 : 2200;
+      hazardEvalTimer = window.setTimeout(() => {
         if (completedRef.current) return;
         const safe = playerLaneRef.current !== nextHazard;
         fpsScoreRef.current.push({ trialIndex: fpsScoreRef.current.length, correct: safe });
@@ -342,8 +366,12 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
           playTactileSound('miss', audioOn);
           setFeedback('Hit by lane hazard!');
         }
-      }, 1900);
-    }, 2200);
+      }, Math.min(cycleGapMs - 220, 1900));
+
+      cycleTimer = window.setTimeout(runCycle, cycleGapMs);
+    };
+
+    cycleTimer = window.setTimeout(runCycle, 350);
 
     const tick = (now: number) => {
       const elapsed = now - startMs;
@@ -355,8 +383,14 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
         ? ARENA_H / 2 + Math.sin(tSec * (speed / 92)) * 135
         : ARENA_H / 2 - 48 + Math.sin(tSec * 2.1) * 78;
 
-      const dx = ARENA_W / 2 - Math.sin(tSec * 1.4) * 240;
-      const dy = 135 + Math.cos(tSec * 1.9) * 65;
+      const rawDx = ARENA_W / 2 - Math.sin(tSec * 1.4) * 240;
+      const rawDy = 135 + Math.cos(tSec * 1.9) * 65;
+      const { x: dx, y: dy } = enforceMinSeparation2D(
+        { x: tx, y: ty },
+        { x: rawDx, y: rawDy },
+        radius + 18 + 38,
+        { minX: 55, maxX: ARENA_W - 55, minY: 72, maxY: ARENA_H - 96 }
+      );
 
       targetLivePosRef.current = { x: tx, y: ty };
       decoyLivePosRef.current = { x: dx, y: dy };
@@ -372,14 +406,19 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
       const inZone = dist <= radius;
       fpsTrackingRef.current.push({ elapsedMs: elapsed, distancePx: dist, inZone });
 
-      setPhaseTimerText(`${Math.max(0, Math.ceil((totalMs - elapsed) / 1000))}s`);
+      const fpsRem = Math.max(0, Math.ceil((totalMs - elapsed) / 1000));
+      if (fpsRem !== lastFpsRemSec) {
+        lastFpsRemSec = fpsRem;
+        setPhaseTimerText(`${fpsRem}s`);
+      }
 
       if (elapsed < totalMs) {
         rafId = requestAnimationFrame(tick);
       } else if (!completedRef.current) {
         completedRef.current = true;
-        window.clearInterval(cycleInterval);
+        window.clearTimeout(cycleTimer);
         window.clearTimeout(armTimer);
+        window.clearTimeout(hazardEvalTimer);
         onComplete(buildTrialMetrics(fpsScoreRef.current, fpsTrackingRef.current));
       }
     };
@@ -387,8 +426,9 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
     rafId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(rafId);
-      window.clearInterval(cycleInterval);
+      window.clearTimeout(cycleTimer);
       window.clearTimeout(armTimer);
+      window.clearTimeout(hazardEvalTimer);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [exercise.engineKind, exercise.subMode, isPractice]);
@@ -409,6 +449,12 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
         const expected = currentPromptRef.current.code;
         currentPromptRef.current.resolved = true;
         const rt = now - currentPromptRef.current.presentedAt;
+        recorder.record('key_down', {
+          nowMs: now,
+          stimulusId: `dt-${phase}-${Math.round(currentPromptRef.current.presentedAt)}`,
+          expectedAction: expected,
+          actualAction: e.code,
+        });
         const ok = e.code === expected;
         const list = phase === 'keyboard_single' ? kbSingleTrialsRef.current : dualKbTrialsRef.current;
         list.push({
@@ -449,7 +495,12 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
           setFeedback('Barrier vaulted!');
         }
         if (playerLaneElRef.current) {
-          playerLaneElRef.current.style.left = `${210 + playerLaneRef.current * 200}px`;
+          if (isTransfer) {
+            playerLaneElRef.current.style.top = `${105 + playerLaneRef.current * 120}px`;
+            playerLaneElRef.current.style.left = '34px';
+          } else {
+            playerLaneElRef.current.style.left = `${210 + playerLaneRef.current * 200}px`;
+          }
         }
       }
     };
@@ -458,6 +509,8 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [exercise.engineKind, exercise.subMode, phase, kb, audioOn]);
 
+  const lastMoveRecRef = useRef(0);
+  const lockWindowOpenedAtRef = useRef(performance.now());
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const rect = arenaRef.current?.getBoundingClientRect();
     if (!rect) return;
@@ -467,14 +520,20 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
     if (crosshairElRef.current) {
       crosshairElRef.current.style.transform = `translate3d(${x}px, ${y}px, 0)`;
     }
+    const now = performance.now();
+    if (now - lastMoveRecRef.current >= 18) {
+      lastMoveRecRef.current = now;
+      recorder.record('pointer_move', { nowMs: now, payload: { x, y } });
+    }
   };
 
   const handleFpsClick = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (exercise.engineKind !== 'fps_integrated') return;
+    if (exercise.engineKind !== 'fps_integrated' || completedRef.current) return;
     const rect = arenaRef.current?.getBoundingClientRect();
     if (!rect) return;
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
+    const now = performance.now();
 
     // Check decoy drone hit
     const distDecoy = Math.hypot(x - decoyLivePosRef.current.x, y - decoyLivePosRef.current.y);
@@ -482,6 +541,7 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
       addRipple(x, y, 'miss');
       setStreak(0);
       playTactileSound('miss', audioOn);
+      recorder.record('pointer_down', { nowMs: now, actualAction: 'decoy_hit', payload: { x, y } });
       fpsScoreRef.current.push({ trialIndex: fpsScoreRef.current.length, correct: false, falseAlarm: true });
       setFeedback('Hit DECOY drone!');
       return;
@@ -492,15 +552,22 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
 
     if (lockWindowOpenRef.current && !lockClickedRef.current && onTarget) {
       lockClickedRef.current = true;
+      const rt = Math.max(40, now - lockWindowOpenedAtRef.current);
       addRipple(x, y, 'bullseye');
       setStreak((s) => s + 1);
       playTactileSound('bullseye', audioOn);
-      fpsScoreRef.current.push({ trialIndex: fpsScoreRef.current.length, correct: true });
-      setFeedback('Critical Weakpoint Shot!');
+      recorder.record('pointer_down', { nowMs: now, actualAction: 'weakpoint_hit', payload: { x, y, rt } });
+      fpsScoreRef.current.push({
+        trialIndex: fpsScoreRef.current.length,
+        correct: true,
+        responseTimeMs: rt,
+      });
+      setFeedback(`Critical Weakpoint Shot! • ${Math.round(rt)} ms`);
     } else {
       addRipple(x, y, 'miss');
       setStreak(0);
       playTactileSound('miss', audioOn);
+      recorder.record('pointer_down', { nowMs: now, actualAction: 'miss', payload: { x, y } });
       fpsScoreRef.current.push({ trialIndex: fpsScoreRef.current.length, correct: false, falseAlarm: true });
       setFeedback(!lockWindowOpenRef.current ? 'Fired on armored shield!' : 'Shot missed drone!');
     }
@@ -516,8 +583,8 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
               {phase === 'mouse_single'
                 ? 'Phase 1/3: Mouse Tracking Baseline'
                 : phase === 'keyboard_single'
-                ? 'Phase 2/3: Keyboard Baseline'
-                : 'Phase 3/3: Simultaneous Dual-Task'}
+                  ? 'Phase 2/3: Keyboard Baseline'
+                  : 'Phase 3/3: Simultaneous Dual-Task'}
             </Badge>
           )}
         </div>
@@ -560,9 +627,8 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
           <div
             key={r.id}
             style={{ left: r.x - 14, top: r.y - 14 }}
-            className={`pointer-events-none absolute h-7 w-7 animate-ping rounded-full border-2 ${
-              r.kind === 'bullseye' ? 'border-[#35C98B]' : 'border-[#F16B72]'
-            }`}
+            className={`pointer-events-none absolute h-7 w-7 animate-ping rounded-full border-2 ${r.kind === 'bullseye' ? 'border-[#35C98B]' : 'border-[#F16B72]'
+              }`}
           />
         ))}
 
@@ -575,15 +641,21 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
               height: config.targetSizePx,
               borderColor:
                 exercise.engineKind === 'fps_integrated' && fpsPhaseInfo.lockWindowOpen
-                  ? '#35C98B'
+                  ? exercise.subMode === 'transfer_orbital'
+                    ? '#38BDF8'
+                    : '#35C98B'
                   : theme.border,
               backgroundColor:
                 exercise.engineKind === 'fps_integrated' && fpsPhaseInfo.lockWindowOpen
-                  ? 'rgba(53, 201, 139, 0.32)'
+                  ? exercise.subMode === 'transfer_orbital'
+                    ? 'rgba(56, 189, 248, 0.32)'
+                    : 'rgba(53, 201, 139, 0.32)'
                   : theme.fill,
               boxShadow:
                 exercise.engineKind === 'fps_integrated' && fpsPhaseInfo.lockWindowOpen
-                  ? '0 0 20px rgba(53, 201, 139, 0.6)'
+                  ? exercise.subMode === 'transfer_orbital'
+                    ? '0 0 20px rgba(56, 189, 248, 0.6)'
+                    : '0 0 20px rgba(53, 201, 139, 0.6)'
                   : undefined,
             }}
             className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2"
@@ -597,7 +669,11 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
           <div
             ref={decoyElRef}
             style={{ width: 36, height: 36 }}
-            className="pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 border-[#E7AC50] bg-[#E7AC50]/20 text-[9px] font-bold text-[#E7AC50]"
+            className={`pointer-events-none absolute left-0 top-0 flex items-center justify-center rounded-full border-2 text-[9px] font-bold ${
+              exercise.subMode === 'transfer_orbital'
+                ? 'border-[#F16B72] bg-[#F16B72]/20 text-[#F16B72]'
+                : 'border-[#E7AC50] bg-[#E7AC50]/20 text-[#E7AC50]'
+            }`}
           >
             DECOY
           </div>
@@ -620,35 +696,68 @@ export const CoordinationTaskArena: React.FC<ArenaProps> = ({
               {fpsPhaseInfo.jumpActive && <Badge tone="amber">PRESS SPACE (VAULT BARRIER)</Badge>}
             </div>
 
-            <div className="pointer-events-none absolute bottom-5 left-0 right-0 flex justify-center gap-12">
-              {[0, 1, 2].map((lane) => {
-                const isHaz = fpsPhaseInfo.hazardLane === lane;
-                return (
-                  <div
-                    key={lane}
-                    className={`flex h-14 w-36 items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${
-                      isHaz && fpsPhaseInfo.hazardArmed
-                        ? 'border-[#F16B72] bg-[#F16B72]/35 text-[#F16B72] shadow-[0_0_18px_rgba(241,107,114,0.45)]'
-                        : isHaz
-                        ? 'border-[#E7AC50] bg-[#E7AC50]/20 text-[#E7AC50]'
-                        : 'border-[#292F3B] bg-[#11141B]/80 text-[#9299A8]'
-                    }`}
-                  >
-                    {isHaz && fpsPhaseInfo.hazardArmed
-                      ? 'LETHAL SWEEP'
-                      : isHaz
-                      ? 'INCOMING WARN'
-                      : `Lane ${lane + 1}`}
-                  </div>
-                );
-              })}
-            </div>
+            {exercise.subMode === 'transfer_orbital' ? (
+              <>
+                <div className="pointer-events-none absolute left-4 top-20 bottom-16 flex flex-col justify-between">
+                  {[0, 1, 2].map((lane) => {
+                    const isHaz = fpsPhaseInfo.hazardLane === lane;
+                    return (
+                      <div
+                        key={lane}
+                        className={`flex h-24 w-32 items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${isHaz && fpsPhaseInfo.hazardArmed
+                          ? 'border-[#8B7CFF] bg-[#8B7CFF]/35 text-[#F1F3F7] shadow-[0_0_18px_rgba(139,124,255,0.45)]'
+                          : isHaz
+                            ? 'border-[#4D8DFF] bg-[#4D8DFF]/20 text-[#7AAEFF]'
+                            : 'border-[#292F3B] bg-[#11141B]/80 text-[#9299A8]'
+                          }`}
+                      >
+                        {isHaz && fpsPhaseInfo.hazardArmed
+                          ? 'PULSE BAND'
+                          : isHaz
+                            ? 'ALT WARN'
+                            : `Alt ${lane + 1}`}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div
+                  ref={playerLaneElRef}
+                  style={{ left: 34, top: 105 + 1 * 120 }}
+                  className="pointer-events-none absolute h-9 w-9 rounded-full border-2 border-[#35C98B] bg-[#35C98B]/35 shadow-[0_0_12px_rgba(53,201,139,0.5)] transition-all duration-100"
+                />
+              </>
+            ) : (
+              <>
+                <div className="pointer-events-none absolute bottom-5 left-0 right-0 flex justify-center gap-12">
+                  {[0, 1, 2].map((lane) => {
+                    const isHaz = fpsPhaseInfo.hazardLane === lane;
+                    return (
+                      <div
+                        key={lane}
+                        className={`flex h-14 w-36 items-center justify-center rounded-lg border text-xs font-semibold transition-colors ${isHaz && fpsPhaseInfo.hazardArmed
+                          ? 'border-[#F16B72] bg-[#F16B72]/35 text-[#F16B72] shadow-[0_0_18px_rgba(241,107,114,0.45)]'
+                          : isHaz
+                            ? 'border-[#E7AC50] bg-[#E7AC50]/20 text-[#E7AC50]'
+                            : 'border-[#292F3B] bg-[#11141B]/80 text-[#9299A8]'
+                          }`}
+                      >
+                        {isHaz && fpsPhaseInfo.hazardArmed
+                          ? 'LETHAL SWEEP'
+                          : isHaz
+                            ? 'INCOMING WARN'
+                            : `Lane ${lane + 1}`}
+                      </div>
+                    );
+                  })}
+                </div>
 
-            <div
-              ref={playerLaneElRef}
-              style={{ left: 210 + 1 * 200 }}
-              className="pointer-events-none absolute bottom-7 h-9 w-9 rounded-full border-2 border-[#35C98B] bg-[#35C98B]/35 shadow-[0_0_12px_rgba(53,201,139,0.5)] transition-all duration-100"
-            />
+                <div
+                  ref={playerLaneElRef}
+                  style={{ left: 210 + 1 * 200 }}
+                  className="pointer-events-none absolute bottom-7 h-9 w-9 rounded-full border-2 border-[#35C98B] bg-[#35C98B]/35 shadow-[0_0_12px_rgba(53,201,139,0.5)] transition-all duration-100"
+                />
+              </>
+            )}
           </>
         )}
       </div>

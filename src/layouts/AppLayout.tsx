@@ -52,14 +52,14 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
     <div className="flex h-screen w-screen overflow-hidden bg-[#0B0D12] text-[#F1F3F7]">
       <aside className="flex w-64 shrink-0 flex-col border-r border-[#292F3B] bg-[#11141B]">
         <div className="flex items-center gap-3 border-b border-[#292F3B] px-5 py-4">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#4D8DFF]/15 text-[#4D8DFF]">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#4D8DFF]/30 bg-gradient-to-br from-[#4D8DFF]/25 to-[#8B7CFF]/15 text-[#7AAEFF] shadow-[0_0_16px_rgba(77,141,255,0.22)]">
             <Activity className="h-5 w-5" />
           </div>
           <div>
             <div className="text-sm font-semibold tracking-tight text-[#F1F3F7]">
               Gaming Performance Lab
             </div>
-            <div className="text-[11px] text-[#9299A8]">Scientific Local Platform</div>
+            <div className="text-[11px] text-[#7AAEFF]">Esports Telemetry &amp; Training</div>
           </div>
         </div>
 
@@ -109,9 +109,9 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
               <button
                 key={item.id}
                 onClick={() => setActiveNav(item.id)}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors ${
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
                   active
-                    ? 'bg-[#4D8DFF]/15 text-[#7AAEFF] border border-[#4D8DFF]/30'
+                    ? 'bg-gradient-to-r from-[#4D8DFF]/20 to-[#4D8DFF]/5 text-[#7AAEFF] border border-[#4D8DFF]/35 shadow-[inset_3px_0_0_#4D8DFF]'
                     : 'text-[#9299A8] hover:bg-[#171B24] hover:text-[#F1F3F7] border border-transparent'
                 }`}
               >
@@ -141,13 +141,13 @@ export const AppLayout: React.FC<{ children: React.ReactNode }> = ({ children })
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto bg-[#0B0D12] p-6">
+      <main className="flex-1 overflow-y-auto bg-[radial-gradient(ellipse_at_top,_rgba(77,141,255,0.06),_transparent_55%)] bg-[#0B0D12] p-6">
         {IS_WEB_DEMO && activeNav !== 'download' && (
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#4D8DFF]/40 bg-[#4D8DFF]/10 px-4 py-3 text-xs">
             <div>
               <span className="font-semibold text-[#7AAEFF]">INTERACTIVE WEB DEMO: </span>
               <span className="text-[#F1F3F7]">
-                Includes 6 live 2D tasks + full 3D Range preview. Install the Windows Desktop App to unlock all 32+ scientific tests, SQLite persistence, adaptive training, and PDF/JSON exports.
+                Includes 6 live 2D tasks + full 3D Range preview. Install the Windows Desktop App to unlock all 38 scientific 2D assessments + 6 3D Range modes (44 total), SQLite persistence, adaptive training, and PDF/JSON exports.
               </span>
             </div>
             <Button size="sm" onClick={() => setActiveNav('download')}>

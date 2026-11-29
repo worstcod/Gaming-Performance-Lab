@@ -1,6 +1,7 @@
 import React from 'react';
-import { ArrowRight, Crosshair, Dumbbell, ShieldAlert } from 'lucide-react';
+import { ArrowRight, Crosshair, Dumbbell, Flame, ShieldAlert } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
+import { IS_WEB_DEMO } from '../../services/gplClient';
 import {
   computeDomainSummaries,
   DOMAIN_LABELS,
@@ -54,10 +55,10 @@ export const OverviewPage: React.FC = () => {
     completedSessions.length === 0
       ? 'Complete your first baseline assessment (start with Mouse Target Acquisition or Dual-Task Coordination).'
       : !latestDevice?.calibration.cursorAlignmentVerified
-      ? 'Verify cursor and key calibration in Player Profile so hardware context is stored with results.'
-      : topFinding
-      ? `Address top diagnostic finding: "${topFinding.title}" via ${topTrainingExercise?.exerciseName ?? 'targeted training'}.`
-      : 'Continue across remaining assessment domains to increase diagnostic confidence.';
+        ? 'Verify cursor and key calibration in Player Profile so hardware context is stored with results.'
+        : topFinding
+          ? `Address top diagnostic finding: "${topFinding.title}" via ${topTrainingExercise?.exerciseName ?? 'targeted training'}.`
+          : 'Continue across remaining assessment domains to increase diagnostic confidence.';
 
   return (
     <div className="space-y-6">
@@ -65,7 +66,28 @@ export const OverviewPage: React.FC = () => {
         title={`Performance Overview — ${activePlayer.name}`}
         subtitle={`${activePlayer.preferredGenre.toUpperCase()}${activePlayer.preferredGame ? ` • ${activePlayer.preferredGame}` : ''} • Local-First Baseline & Training Summary`}
         action={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                const queue = IS_WEB_DEMO
+                  ? ['mouse_tracking', 'mouse_flicking']
+                  : ['mouse_tracking', 'keyboard_counter_strafe', 'mouse_flicking'];
+                const firstId = queue[0];
+                if (!EXERCISE_MAP[firstId]) return;
+                startRunner({
+                  mode: 'training',
+                  exerciseId: firstId,
+                  config: scaleConfigForDifficulty(firstId, 3),
+                  gauntletQueue: queue,
+                  gauntletIndex: 0,
+                  isWarmup: true,
+                });
+              }}
+            >
+              <Flame className="h-4 w-4 text-[#E7AC50]" />
+              {IS_WEB_DEMO ? 'Quick Aim Warmup (~1 min)' : 'Quick Daily Warmup (~2 min)'}
+            </Button>
             <Button variant="secondary" onClick={() => setActiveNav('assessment')}>
               <Crosshair className="h-4 w-4" />
               New Assessment
@@ -148,9 +170,11 @@ export const OverviewPage: React.FC = () => {
             setActiveNav(
               completedSessions.length === 0
                 ? 'assessment'
-                : topTrainingExercise
-                ? 'training'
-                : 'performance'
+                : !latestDevice?.calibration.cursorAlignmentVerified
+                  ? 'profile'
+                  : topTrainingExercise
+                    ? 'training'
+                    : 'performance'
             )
           }
         >
@@ -196,9 +220,8 @@ export const OverviewPage: React.FC = () => {
                 </span>
                 {ds.deltaFromBaseline !== null && (
                   <span
-                    className={`text-xs font-medium tabular-nums ${
-                      ds.deltaFromBaseline >= 0 ? 'text-[#35C98B]' : 'text-[#F16B72]'
-                    }`}
+                    className={`text-xs font-medium tabular-nums ${ds.deltaFromBaseline >= 0 ? 'text-[#35C98B]' : 'text-[#F16B72]'
+                      }`}
                   >
                     {ds.deltaFromBaseline >= 0 ? '+' : ''}
                     {ds.deltaFromBaseline} vs base
@@ -258,32 +281,48 @@ export const OverviewPage: React.FC = () => {
             </div>
           ) : (
             <div className="space-y-2">
-              {assessmentSessions.slice(0, 5).map((s) => {
-                const ex = EXERCISE_MAP[s.assessmentType];
-                const sc = scoreSessionMetrics(s);
-                return (
+              {[
+                ...assessmentSessions.map((s) => ({
+                  id: s.id,
+                  name: EXERCISE_MAP[s.assessmentType]?.name ?? s.assessmentType,
+                  startedAt: s.startedAt,
+                  sub: s.variant,
+                  status: s.status,
+                  score: scoreSessionMetrics(s),
+                })),
+                ...trainingSessions.map((t) => ({
+                  id: t.id,
+                  name: EXERCISE_MAP[t.exerciseId]?.name ?? t.exerciseId.replace('range3d_', '3D '),
+                  startedAt: t.startedAt,
+                  sub: `training (diff ${t.difficultyLevel})`,
+                  status: t.status,
+                  score: null as number | null,
+                })),
+              ]
+                .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+                .slice(0, 5)
+                .map((item) => (
                   <div
-                    key={s.id}
+                    key={item.id}
                     className="flex items-center justify-between rounded-lg border border-[#292F3B] bg-[#11141B] px-3.5 py-2.5 text-xs"
                   >
                     <div>
-                      <div className="font-medium text-[#F1F3F7]">
-                        {ex?.name ?? s.assessmentType}
-                      </div>
+                      <div className="font-medium text-[#F1F3F7]">{item.name}</div>
                       <div className="text-[#9299A8]">
-                        {new Date(s.startedAt).toLocaleString()} • {s.variant}
+                        {new Date(item.startedAt).toLocaleString()} • {item.sub}
                       </div>
                     </div>
                     <div className="flex items-center gap-2">
-                      {s.status === 'completed' ? (
-                        <Badge tone="green">{sc !== null ? `${sc}/100` : 'Completed'}</Badge>
+                      {item.status === 'completed' ? (
+                        <Badge tone="green">
+                          {item.score !== null ? `${item.score}/100` : 'Completed'}
+                        </Badge>
                       ) : (
-                        <Badge tone="amber">{s.status}</Badge>
+                        <Badge tone="amber">{item.status}</Badge>
                       )}
                     </div>
                   </div>
-                );
-              })}
+                ))}
             </div>
           )}
         </Card>

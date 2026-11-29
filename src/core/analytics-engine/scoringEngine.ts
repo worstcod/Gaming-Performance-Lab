@@ -30,6 +30,17 @@ export const DOMAIN_LABELS: Record<AssessmentDomain, string> = {
   consistency: 'Consistency & Endurance',
 };
 
+export const DOMAIN_SHORT_LABELS: Record<AssessmentDomain, string> = {
+  mouse: 'Mouse Aim',
+  keyboard: 'Keyboard',
+  visual: 'Visual',
+  reaction: 'Reaction',
+  cognitive: 'Cognitive',
+  coordination: 'Coord M+K',
+  decision_making: 'Decision',
+  consistency: 'Consistency',
+};
+
 /**
  * Transparent, documented domain weights for the integrated score.
  * Weights sum to 1.0 across all 8 domains and re-normalize over assessed domains
@@ -121,6 +132,10 @@ export function scoreSessionMetrics(session: AssessmentSession): number | null {
   const dualRtCost = getMetricValue(m, 'dual_task_rt_cost_pct');
   const absTimingErr = getMetricValue(m, 'abs_timing_error_ms');
   const enduranceAccDrift = getMetricValue(m, 'endurance_accuracy_drift_pct');
+  const timeToStop = getMetricValue(m, 'time_to_stop_ms');
+  const prematureShotPct = getMetricValue(m, 'premature_moving_shots_pct');
+  const clickRateHz = getMetricValue(m, 'click_rate_hz');
+  const wmSpan = getMetricValue(m, 'working_memory_span');
 
   // Tracking-focused sessions
   if (timeInZone !== null && acc === null) {
@@ -134,20 +149,61 @@ export function scoreSessionMetrics(session: AssessmentSession): number | null {
     return roundTo(acc !== null ? 0.4 * acc + 0.6 * timingScore : timingScore, 1);
   }
 
-  // Dual-task session
-  if (dualAccCost !== null) {
+  // Dual-task session: combine keyboard cost/acc AND mouse tracking zone when present
+  if (
+    dualAccCost !== null &&
+    (session.assessmentType === 'coordination_dual_task' || timeInZone !== null)
+  ) {
     const accBase = acc ?? 75;
     const accCostPenalty = clamp(Math.max(0, dualAccCost) * 1.3, 0, 45);
     const rtCostPenalty = dualRtCost !== null ? clamp(Math.max(0, dualRtCost) * 0.6, 0, 25) : 0;
-    return roundTo(clamp(accBase - accCostPenalty * 0.5 - rtCostPenalty * 0.35, 0, 100), 1);
+    let dualScore = clamp(accBase - accCostPenalty * 0.5 - rtCostPenalty * 0.35, 0, 100);
+    if (timeInZone !== null) {
+      dualScore = 0.55 * dualScore + 0.45 * clamp(timeInZone, 0, 100);
+    }
+    return roundTo(dualScore, 1);
+  }
+
+  // Counter-strafe inertia session
+  if (timeToStop !== null || prematureShotPct !== null) {
+    const accComp = acc ?? 70;
+    const stopComp = timeToStop !== null ? clamp(120 - timeToStop * 0.14, 15, 100) : accComp;
+    const movePenalty = prematureShotPct !== null ? clamp(prematureShotPct * 0.45, 0, 35) : 0;
+    return roundTo(clamp(0.6 * accComp + 0.4 * stopComp - movePenalty, 0, 100), 1);
   }
 
   if (acc === null && rt === null) return null;
 
   const accComponent = acc !== null ? clamp(acc, 0, 100) : 70;
-  // Smooth RT mapping: 180ms -> 98, 300ms -> 80, 500ms -> 52, 800ms -> 20
+
+  // Deliberate cognitive working-memory span / pattern tasks avoid twitch RT penalty
+  if (
+    session.assessmentType === 'cognitive_working_memory' ||
+    session.assessmentType === 'cognitive_pattern_recognition'
+  ) {
+    const spanBonus = wmSpan !== null ? clamp(((wmSpan - 2) / 4) * 100, 30, 100) : accComponent;
+    return roundTo(
+      clamp(wmSpan !== null ? 0.65 * accComponent + 0.35 * spanBonus : accComponent, 0, 100),
+      1
+    );
+  }
+
+  // Multi-step compound or rule-conflict tasks naturally take ~500-1400ms vs 200ms simple RT
+  const isMultiStepTask =
+    session.assessmentType === 'coordination_moba_kiting' ||
+    session.assessmentType === 'coordination_rts_macro' ||
+    session.assessmentType === 'decision_target_priority' ||
+    session.assessmentType === 'decision_conflicting_cues' ||
+    session.assessmentType === 'cognitive_task_switching' ||
+    session.assessmentType === 'cognitive_divided_attention';
+
+  // Smooth RT mapping tailored to task complexity
   const rtComponent =
-    rt !== null ? clamp(118 - rt * 0.125, 10, 100) : accComponent;
+    rt !== null
+      ? isMultiStepTask
+        ? clamp(122 - rt * 0.055, 25, 100)
+        : clamp(118 - rt * 0.125, 10, 100)
+      : accComponent;
 
   // Guardrail: prevent fast-but-inaccurate runs from scoring artificially high
   const effectiveRtComponent =
@@ -155,13 +211,37 @@ export function scoreSessionMetrics(session: AssessmentSession): number | null {
 
   let composite = 0.6 * accComponent + 0.4 * effectiveRtComponent;
 
+  // Integrated FPS/orbital coordination blends combat accuracy + continuous pursuit tracking
+  if (
+    timeInZone !== null &&
+    (session.assessmentType === 'coordination_fps_integrated' ||
+      session.assessmentType === 'coordination_transfer_unfamiliar')
+  ) {
+    const errScore = trackingErr !== null ? clamp(100 - trackingErr * 1.4, 0, 100) : timeInZone;
+    const trackScore = 0.65 * clamp(timeInZone, 0, 100) + 0.35 * errScore;
+    composite = 0.5 * accComponent + 0.5 * trackScore;
+  }
+
+  if (clickRateHz !== null) {
+    const rateComp = clamp(clickRateHz * 16, 15, 100);
+    composite = 0.75 * composite + 0.25 * rateComp;
+  }
+
   if (efficiency !== null) {
     composite = 0.85 * composite + 0.15 * clamp(efficiency, 0, 100);
   }
 
-  if (session.domain === 'consistency' && (rtCv !== null || enduranceAccDrift !== null)) {
+  if (
+    (session.domain === 'consistency' ||
+      session.assessmentType === 'keyboard_sustained' ||
+      session.assessmentType === 'cognitive_sustained_attention') &&
+    (rtCv !== null || enduranceAccDrift !== null)
+  ) {
     const cvScore = rtCv !== null ? clamp(100 - rtCv * 1.5, 0, 100) : 75;
-    const driftPenalty = enduranceAccDrift !== null && enduranceAccDrift < 0 ? Math.abs(enduranceAccDrift) * 1.1 : 0;
+    const driftPenalty =
+      enduranceAccDrift !== null && enduranceAccDrift < 0
+        ? Math.abs(enduranceAccDrift) * 1.1
+        : 0;
     composite = clamp(0.65 * composite + 0.35 * cvScore - driftPenalty * 0.4, 0, 100);
   }
 

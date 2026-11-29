@@ -36,6 +36,14 @@ export type NavSection =
   | 'download'
   | 'settings';
 
+export interface GauntletStageResult {
+  exerciseId: string;
+  name: string;
+  score: number | null;
+  acc: number | null;
+  medRt: number | null;
+}
+
 export interface ActiveRunnerRequest {
   mode: 'assessment' | 'training';
   exerciseId: string;
@@ -44,6 +52,8 @@ export interface ActiveRunnerRequest {
   isReassessment?: boolean;
   gauntletQueue?: string[];
   gauntletIndex?: number;
+  gauntletStageResults?: GauntletStageResult[];
+  isWarmup?: boolean;
 }
 
 interface AppContextValue {

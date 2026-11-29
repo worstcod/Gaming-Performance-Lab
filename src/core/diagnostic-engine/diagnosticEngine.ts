@@ -153,7 +153,11 @@ export function generateDiagnosticReport(params: {
     );
   }
 
-  const hasCalibrationWarning = !params.latestDevice;
+  const hasCalibrationWarning =
+    !params.latestDevice ||
+    !params.latestDevice.calibration.cursorAlignmentVerified ||
+    !params.latestDevice.calibration.keyRecognitionVerified ||
+    params.sessions.some((s) => s.status === 'interrupted');
 
   // 1. Stationary Precision vs Moving-Target Tracking Divergence (Section 9.3 canonical scenario)
   const stationaryMouse = completed.filter(
@@ -441,7 +445,10 @@ export function generateDiagnosticReport(params: {
 
   // 6. Action Execution / Response Inhibition False Alarms
   const goNoGoSessions = completed.filter(
-    (s) => s.assessmentType === 'reaction_go_nogo' || s.assessmentType === 'cognitive_inhibition'
+    (s) =>
+      s.assessmentType === 'reaction_go_nogo' ||
+      s.assessmentType === 'cognitive_inhibition' ||
+      s.assessmentType === 'cognitive_sustained_attention'
   );
   const faRates = goNoGoSessions
     .map((s) => getMetricValue(s.metrics, 'false_alarm_rate_pct'))
@@ -455,6 +462,10 @@ export function generateDiagnosticReport(params: {
     (anticipatoryCounts.length > 0 && mean(anticipatoryCounts) >= 3)
   ) {
     const avgFa = faRates.length > 0 ? roundTo(mean(faRates), 1) : 0;
+    const antSessions = completed.filter(
+      (s) => (getMetricValue(s.metrics, 'anticipatory_count') ?? 0) >= 3
+    );
+    const affectedSessions = goNoGoSessions.length > 0 ? goNoGoSessions : antSessions;
     findings.push(
       createFinding({
         id: `${params.reportId}-f-inhibition`,
@@ -465,9 +476,10 @@ export function generateDiagnosticReport(params: {
         supportingMeasurements: [
           ...collectMetricRefs(goNoGoSessions, 'false_alarm_rate_pct'),
           ...collectMetricRefs(goNoGoSessions, 'd_prime'),
+          ...collectMetricRefs(antSessions, 'anticipatory_count'),
         ],
-        sessionIds: goNoGoSessions.map((s) => s.id),
-        observationCount: goNoGoSessions.length || 1,
+        sessionIds: affectedSessions.map((s) => s.id),
+        observationCount: affectedSessions.length || 1,
         whyItMatters:
           'Firing on decoys or friendly cues sacrifices ammo, reveals position, and signals an impulsive speed-accuracy trade-off.',
         alternativeExplanations: [
@@ -645,6 +657,60 @@ export function generateDiagnosticReport(params: {
         severityScore: clampSeverity(Math.max(Math.abs(avgDrift) * 3, (avgCv - 18) * 2.2)),
       })
     );
+  }
+
+  // 11. Decision-Making Priority / Conflicting Cue Breakdown
+  const decisionSessions = completed.filter((s) => s.domain === 'decision_making');
+  const decisionAccs = decisionSessions
+    .map((s) => getMetricValue(s.metrics, 'accuracy_pct'))
+    .filter((v): v is number => v !== null);
+  const decisionRts = decisionSessions
+    .map((s) => getMetricValue(s.metrics, 'median_rt_ms'))
+    .filter((v): v is number => v !== null);
+  if (
+    decisionSessions.length > 0 &&
+    ((decisionAccs.length > 0 && mean(decisionAccs) < 82) ||
+      (decisionRts.length > 0 && mean(decisionRts) > 850))
+  ) {
+    const avgDAcc = decisionAccs.length > 0 ? roundTo(mean(decisionAccs), 1) : 0;
+    const avgDRt = decisionRts.length > 0 ? roundTo(mean(decisionRts), 1) : 0;
+    findings.push(
+      createFinding({
+        id: `${params.reportId}-f-decision`,
+        ruleId: 'RULE_DECISION_PRIORITY_CONFLICT',
+        category: 'decision_error',
+        title: 'Target Prioritization or Conflicting-Cue Resolution Gap',
+        observed: `Decision-making assessments averaged ${avgDAcc}% accuracy at ${avgDRt} ms resolution latency.`,
+        supportingMeasurements: [
+          ...collectMetricRefs(decisionSessions, 'accuracy_pct'),
+          ...collectMetricRefs(decisionSessions, 'median_rt_ms'),
+        ],
+        sessionIds: decisionSessions.map((s) => s.id),
+        observationCount: decisionSessions.length,
+        hasDataQualityIssue: hasCalibrationWarning,
+        whyItMatters:
+          'Selecting lower-priority targets or failing to suppress conflicting cues costs decisive engagements even when raw aim is accurate.',
+        alternativeExplanations: [
+          'Mid-session rule shifts require deliberate rule checking before ballistic flick execution.',
+        ],
+        whatCannotBeConcluded:
+          'This measures task-specific visual rule prioritization rather than tactical game sense.',
+        recommendedFollowUp:
+          'Alternate Multi-Target Threat Prioritization and Conflicting Cue Decision Task focusing on rule compliance.',
+        suggestedTrainingFocus: ['decision_target_priority', 'decision_conflicting_cues'],
+        severityScore: clampSeverity(Math.max(85 - avgDAcc, (avgDRt - 650) * 0.08)),
+      })
+    );
+  }
+
+  if (hasCalibrationWarning) {
+    for (const f of findings) {
+      const downgraded = resolveConfidence(f.observationCount, false, true);
+      if (f.confidence === 'high' || (f.confidence === 'moderate' && downgraded.level === 'low')) {
+        f.confidence = downgraded.level;
+        f.confidenceRationale = downgraded.rationale;
+      }
+    }
   }
 
   // Sort findings by severity descending

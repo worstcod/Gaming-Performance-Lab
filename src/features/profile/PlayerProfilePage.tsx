@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Crosshair, Plus, Trash2, UserCheck } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import { Badge, Button, Card, SectionHeader } from '../../components/ui';
@@ -32,6 +32,16 @@ export const PlayerProfilePage: React.FC = () => {
   );
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!activePlayer) return;
+    setEditName(activePlayer.name);
+    setEditGame(activePlayer.preferredGame);
+    setEditGenre(activePlayer.preferredGenre);
+    setEditExp(activePlayer.experienceLevel);
+    setSavedNotice(null);
+    setConfirmDeleteId(null);
+  }, [activePlayer]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();

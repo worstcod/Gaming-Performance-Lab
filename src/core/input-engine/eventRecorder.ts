@@ -19,9 +19,12 @@ export class AssessmentEventRecorder {
     private readonly onFlush?: (events: AssessmentEvent[]) => Promise<void>
   ) {}
 
-  public start(nowMs: number = performance.now()): void {
+  public start(
+    nowMs: number = performance.now(),
+    payload?: Record<string, unknown>
+  ): void {
     this.startPerfMs = nowMs;
-    this.record('session_started', { nowMs });
+    this.record('session_started', { nowMs, payload });
   }
 
   public getElapsedMs(nowMs: number = performance.now()): number {

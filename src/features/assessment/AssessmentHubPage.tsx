@@ -15,8 +15,11 @@ const WEB_DEMO_ALLOWED_IDS = new Set([
   'mouse_basic_acquisition',
   'mouse_flicking',
   'mouse_tracking',
+  'mouse_clicking',
+  'visual_search',
   'reaction_simple',
   'reaction_go_nogo',
+  'decision_target_priority',
   'coordination_fps_integrated',
 ]);
 
@@ -83,7 +86,7 @@ export const AssessmentHubPage: React.FC = () => {
             {IS_WEB_DEMO ? (
               <Button variant="secondary" onClick={() => setActiveNav('download')}>
                 <Download className="h-4 w-4 text-[#7AAEFF]" />
-                Unlock All 32 Tasks (Desktop App)
+                Unlock All {EXERCISE_REGISTRY.length} Tasks (Desktop App)
               </Button>
             ) : (
               <Button
@@ -115,16 +118,23 @@ export const AssessmentHubPage: React.FC = () => {
         >
           All Domains ({EXERCISE_REGISTRY.length})
         </Button>
-        {ALL_DOMAINS.map((dom) => (
-          <Button
-            key={dom}
-            size="sm"
-            variant={selectedDomain === dom ? 'primary' : 'secondary'}
-            onClick={() => setSelectedDomain(dom)}
-          >
-            {DOMAIN_LABELS[dom]} ({getExercisesByDomain(dom).length})
-          </Button>
-        ))}
+        {ALL_DOMAINS.map((dom) => {
+          const allInDom = getExercisesByDomain(dom);
+          const demoPlayable = IS_WEB_DEMO
+            ? allInDom.filter((e) => WEB_DEMO_ALLOWED_IDS.has(e.id)).length
+            : allInDom.length;
+          return (
+            <Button
+              key={dom}
+              size="sm"
+              variant={selectedDomain === dom ? 'primary' : 'secondary'}
+              onClick={() => setSelectedDomain(dom)}
+            >
+              {DOMAIN_LABELS[dom]} (
+              {IS_WEB_DEMO ? `${demoPlayable}/${allInDom.length} Demo` : allInDom.length})
+            </Button>
+          );
+        })}
       </div>
 
       {/* Exercise Cards */}
@@ -142,14 +152,14 @@ export const AssessmentHubPage: React.FC = () => {
             personalBest === null
               ? null
               : personalBest >= 90
-              ? 'Apex'
-              : personalBest >= 80
-              ? 'Platinum'
-              : personalBest >= 68
-              ? 'Gold'
-              : personalBest >= 55
-              ? 'Silver'
-              : 'Bronze';
+                ? 'Apex'
+                : personalBest >= 80
+                  ? 'Platinum'
+                  : personalBest >= 68
+                    ? 'Gold'
+                    : personalBest >= 55
+                      ? 'Silver'
+                      : 'Bronze';
           const isConfiguring = configuringId === ex.id;
           const isDemoLocked = IS_WEB_DEMO && !WEB_DEMO_ALLOWED_IDS.has(ex.id);
 
@@ -162,8 +172,8 @@ export const AssessmentHubPage: React.FC = () => {
                       ex.variant === 'alternate'
                         ? 'purple'
                         : ex.variant === 'transfer'
-                        ? 'amber'
-                        : 'blue'
+                          ? 'amber'
+                          : 'blue'
                     }
                   >
                     {ex.variant === 'standard'
@@ -172,10 +182,12 @@ export const AssessmentHubPage: React.FC = () => {
                   </Badge>
                   <div className="flex items-center gap-1.5">
                     {masteryTier && (
-                      <Badge tone={personalBest! >= 80 ? 'green' : 'amber'}>
-                        <Trophy className="mr-1 h-3 w-3" />
-                        {masteryTier} PB {personalBest}
-                      </Badge>
+                      <span title="Personal Best Tiers: Apex >=90 • Platinum 80–89 • Gold 68–79 • Silver 55–67 • Bronze <55">
+                        <Badge tone={personalBest! >= 80 ? 'green' : 'amber'}>
+                          <Trophy className="mr-1 h-3 w-3" />
+                          {masteryTier} PB {personalBest}
+                        </Badge>
+                      </span>
                     )}
                     {latestScore !== null && latestScore !== personalBest && (
                       <Badge tone="neutral">Last: {latestScore}</Badge>

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Play, ShieldAlert, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Play, RotateCcw, ShieldAlert, Volume2, VolumeX, X } from 'lucide-react';
 import { useApp } from '../../app/AppContext';
 import {
   AssessmentConfiguration,
@@ -12,18 +12,33 @@ import { AssessmentEventRecorder } from '../../core/input-engine/eventRecorder';
 import {
   evaluateSpeedAccuracyTradeoff,
   getMetricValue,
+  scoreSessionMetrics,
 } from '../../core/analytics-engine/scoringEngine';
 import {
   computePerceptionActionTimeline,
   PerceptionActionTimelineSummary,
 } from '../../core/analytics-engine/perceptionTimeline';
 import { Badge, Button, Card, MetricTile, TestInfoTooltip } from '../../components/ui';
-import { ImpactDispersionPlot, ShotOffsetPoint } from './components/AimVisuals';
+import {
+  CursorDisplacementMap,
+  ImpactDispersionPlot,
+  ShotOffsetPoint,
+} from './components/AimVisuals';
 import { MouseTaskArena } from './engines/MouseTaskArena';
 import { KeyboardTaskArena } from './engines/KeyboardTaskArena';
 import { VisualReactionTaskArena } from './engines/VisualReactionTaskArena';
 import { CognitiveDecisionTaskArena } from './engines/CognitiveDecisionTaskArena';
 import { CoordinationTaskArena } from './engines/CoordinationTaskArena';
+import { MobaRtsArena } from './engines/MobaRtsArena';
+
+const READINESS_TAGS = [
+  'Standard',
+  'Warmed Up',
+  'Cold Hands',
+  'Fatigued',
+  'New Mouse / Skates',
+] as const;
+type ReadinessTag = (typeof READINESS_TAGS)[number];
 
 type LifecycleStage =
   | 'intro'
@@ -53,8 +68,11 @@ export const AssessmentRunner: React.FC = () => {
   const [interruptionMsg, setInterruptionMsg] = useState('');
   const [resultMetrics, setResultMetrics] = useState<CalculatedMetric[]>([]);
   const [shotOffsets, setShotOffsets] = useState<ShotOffsetPoint[]>([]);
+  const [completedEvents, setCompletedEvents] = useState<AssessmentEvent[]>([]);
   const [timelineSummary, setTimelineSummary] =
     useState<PerceptionActionTimelineSummary | null>(null);
+  const [readinessTag, setReadinessTag] = useState<ReadinessTag>('Standard');
+  const [audioMuted, setAudioMuted] = useState<boolean>(!(activePlayer?.settings.audioEnabled ?? true));
   const [saving, setSaving] = useState(false);
 
   const { startRunner } = useApp();
@@ -62,27 +80,29 @@ export const AssessmentRunner: React.FC = () => {
   const sessionIdRef = useRef<string | null>(null);
   const startedAtIsoRef = useRef<string>(new Date().toISOString());
   const recorderRef = useRef<AssessmentEventRecorder | null>(null);
+  const practiceRecorderRef = useRef<AssessmentEventRecorder>(
+    new AssessmentEventRecorder('practice', 999)
+  );
+  const interruptedGuardRef = useRef(false);
   const initialWindowSizeRef = useRef<{ w: number; h: number }>({
     w: typeof window !== 'undefined' ? window.innerWidth : 1280,
     h: typeof window !== 'undefined' ? window.innerHeight : 800,
   });
 
-  if (!activeRunner) return null;
-  const exercise = EXERCISE_MAP[activeRunner.exerciseId];
-  if (!exercise) return null;
-
-  const effectiveConfig: AssessmentConfiguration = {
-    ...activeRunner.config,
-    keyBindings: latestDevice?.keyboard ?? activeRunner.config.keyBindings,
-  };
-
   // Start Countdown -> Active Run
   const startActiveRun = async () => {
-    if (!activePlayer) return;
+    if (!activePlayer || !activeRunner) return;
+    const exerciseDef = EXERCISE_MAP[activeRunner.exerciseId];
+    if (!exerciseDef) return;
+    const effCfg: AssessmentConfiguration = {
+      ...activeRunner.config,
+      keyBindings: latestDevice?.keyboard ?? activeRunner.config.keyBindings,
+    };
+
     const sessionId = crypto.randomUUID();
     sessionIdRef.current = sessionId;
+    interruptedGuardRef.current = false;
     startedAtIsoRef.current = new Date().toISOString();
-    initialWindowSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
 
     const recorder = new AssessmentEventRecorder(
       sessionId,
@@ -100,12 +120,12 @@ export const AssessmentRunner: React.FC = () => {
         id: sessionId,
         playerId: activePlayer.id,
         deviceProfileId: latestDevice?.id ?? null,
-        assessmentType: exercise.id,
-        domain: exercise.domain,
+        assessmentType: exerciseDef.id,
+        domain: exerciseDef.domain,
         variant: activeRunner.config.variant,
         startedAt: startedAtIsoRef.current,
         completedAt: null,
-        configuration: effectiveConfig,
+        configuration: effCfg,
         status: 'in_progress',
         interruptionReason: null,
         metrics: [],
@@ -115,25 +135,36 @@ export const AssessmentRunner: React.FC = () => {
 
     setCountdownVal(3);
     setStage('countdown');
+    if (
+      appSettings?.defaultAssessmentMode === 'fullscreen' &&
+      !document.fullscreenElement
+    ) {
+      void document.documentElement.requestFullscreen?.().catch(() => {});
+    }
   };
 
   useEffect(() => {
-    if (stage !== 'countdown') return;
+    if (!activeRunner || stage !== 'countdown') return;
     if (countdownVal <= 0) {
-      recorderRef.current?.start(performance.now());
+      initialWindowSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
+      recorderRef.current?.start(performance.now(), { readinessTag });
       setStage('running');
       return;
     }
     const t = window.setTimeout(() => setCountdownVal((c) => c - 1), 650);
     return () => window.clearTimeout(t);
-  }, [stage, countdownVal]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [stage, countdownVal, activeRunner]);
 
   // Interruption Detection during active run (focus loss, significant resize, ESC)
   const triggerInterruption = async (
     eventType: 'interruption_focus_lost' | 'interruption_resized' | 'interruption_user_cancelled',
     reason: string
   ) => {
-    if (stage !== 'running') return;
+    if (stage !== 'running' || interruptedGuardRef.current || !activeRunner) return;
+    const exerciseDef = EXERCISE_MAP[activeRunner.exerciseId];
+    if (!exerciseDef) return;
+    interruptedGuardRef.current = true;
     recorderRef.current?.record(eventType, {
       interruptionFlag: true,
       valid: false,
@@ -145,10 +176,10 @@ export const AssessmentRunner: React.FC = () => {
       await interruptAssessmentSession(sessionIdRef.current, reason, []);
     } else if (activeRunner.mode === 'training') {
       await finalizeTrainingSession({
-        exerciseId: exercise.id,
-        domain: exercise.domain,
+        exerciseId: exerciseDef.id,
+        domain: exerciseDef.domain,
         trainingPlanId: activeRunner.trainingPlanId ?? null,
-        difficultyLevel: effectiveConfig.difficultyLevel,
+        difficultyLevel: activeRunner.config.difficultyLevel,
         startedAt: startedAtIsoRef.current,
         status: 'interrupted',
         metrics: [],
@@ -159,7 +190,8 @@ export const AssessmentRunner: React.FC = () => {
   };
 
   useEffect(() => {
-    if (stage !== 'running') return;
+    if (!activeRunner || stage !== 'running') return;
+    initialWindowSizeRef.current = { w: window.innerWidth, h: window.innerHeight };
 
     const onBlur = () => {
       void triggerInterruption(
@@ -178,7 +210,7 @@ export const AssessmentRunner: React.FC = () => {
     const onResize = () => {
       const dw = Math.abs(window.innerWidth - initialWindowSizeRef.current.w);
       const dh = Math.abs(window.innerHeight - initialWindowSizeRef.current.h);
-      if (dw > 100 || dh > 100) {
+      if (dw > 140 || dh > 140) {
         void triggerInterruption(
           'interruption_resized',
           'Window was resized significantly mid-session, altering target spatial geometry.'
@@ -202,7 +234,16 @@ export const AssessmentRunner: React.FC = () => {
       window.removeEventListener('keydown', onKeyDown);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [stage]);
+  }, [stage, activeRunner]);
+
+  if (!activeRunner) return null;
+  const exercise = EXERCISE_MAP[activeRunner.exerciseId];
+  if (!exercise) return null;
+
+  const effectiveConfig: AssessmentConfiguration = {
+    ...activeRunner.config,
+    keyBindings: latestDevice?.keyboard ?? activeRunner.config.keyBindings,
+  };
 
   const handleArenaComplete = async (metrics: CalculatedMetric[], wasPractice: boolean) => {
     if (wasPractice) {
@@ -216,6 +257,7 @@ export const AssessmentRunner: React.FC = () => {
       recorderRef.current?.record('session_completed');
       await recorderRef.current?.flush();
       const events = recorderRef.current?.getAllEvents() ?? [];
+      setCompletedEvents(events);
       setTimelineSummary(computePerceptionActionTimeline(events));
       setResultMetrics(metrics);
 
@@ -239,19 +281,36 @@ export const AssessmentRunner: React.FC = () => {
   };
 
   const renderArena = (isPractice: boolean) => {
-    const rec =
-      recorderRef.current ??
-      new AssessmentEventRecorder('practice', 999);
+    const rec = isPractice
+      ? practiceRecorderRef.current
+      : recorderRef.current ?? practiceRecorderRef.current;
     const props = {
       exercise,
       config: effectiveConfig,
       isPractice,
       recorder: rec,
-      playerSettings: activePlayer?.settings,
+      playerSettings: activePlayer?.settings
+        ? { ...activePlayer.settings, audioEnabled: !audioMuted }
+        : {
+            preferredAssessmentMode: 'windowed' as const,
+            showDetailedStats: true,
+            reduceMotionEffects: false,
+            crosshairStyle: 'cross_dot' as const,
+            crosshairColor: '#35C98B',
+            crosshairSize: 14,
+            targetColorTheme: 'cyan' as const,
+            audioEnabled: !audioMuted,
+          },
       onShotOffsets: (shots: ShotOffsetPoint[]) => setShotOffsets(shots),
       onComplete: (m: CalculatedMetric[]) => void handleArenaComplete(m, isPractice),
     };
 
+    if (
+      exercise.subMode === 'moba_kiting' ||
+      exercise.subMode === 'rts_macro'
+    ) {
+      return <MobaRtsArena {...props} />;
+    }
     if (
       exercise.engineKind === 'target_acquisition' ||
       exercise.engineKind === 'tracking' ||
@@ -283,6 +342,22 @@ export const AssessmentRunner: React.FC = () => {
   const medRt = getMetricValue(resultMetrics, 'median_rt_ms');
   const tradeoff = evaluateSpeedAccuracyTradeoff(acc, medRt);
 
+  const computeStageScore = (metricsList: CalculatedMetric[]): number | null =>
+    scoreSessionMetrics({
+      id: 'stage-preview',
+      playerId: activePlayer?.id ?? '',
+      deviceProfileId: null,
+      assessmentType: exercise.id,
+      domain: exercise.domain,
+      variant: effectiveConfig.variant,
+      startedAt: startedAtIsoRef.current,
+      completedAt: new Date().toISOString(),
+      configuration: effectiveConfig,
+      status: 'completed',
+      interruptionReason: null,
+      metrics: metricsList,
+    });
+
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-[#0B0D12] text-[#F1F3F7]">
       {/* Distraction-free top bar */}
@@ -295,13 +370,22 @@ export const AssessmentRunner: React.FC = () => {
           </Badge>
           {activeRunner.gauntletQueue && (
             <Badge tone="amber">
-              GAUNTLET STAGE {(activeRunner.gauntletIndex ?? 0) + 1} /{' '}
+              {activeRunner.isWarmup ? 'WARMUP STAGE' : 'GAUNTLET STAGE'}{' '}
+              {(activeRunner.gauntletIndex ?? 0) + 1} /{' '}
               {activeRunner.gauntletQueue.length}
             </Badge>
           )}
           <span className="text-sm font-semibold">{exercise.name}</span>
         </div>
         <div className="flex items-center gap-2">
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setAudioMuted((m) => !m)}
+            title={audioMuted ? 'Unmute audio FX' : 'Mute audio FX'}
+          >
+            {audioMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+          </Button>
           <TestInfoTooltip
             title={exercise.name}
             about={exercise.shortDescription}
@@ -315,6 +399,17 @@ export const AssessmentRunner: React.FC = () => {
               if (stage === 'running') {
                 void triggerInterruption('interruption_user_cancelled', 'Cancelled by user.');
               } else {
+                if (
+                  stage === 'countdown' &&
+                  activeRunner.mode === 'assessment' &&
+                  sessionIdRef.current
+                ) {
+                  void interruptAssessmentSession(
+                    sessionIdRef.current,
+                    'Cancelled during pre-run countdown.',
+                    []
+                  );
+                }
                 closeRunner();
               }
             }}
@@ -325,7 +420,8 @@ export const AssessmentRunner: React.FC = () => {
         </div>
       </header>
 
-      <div className="flex flex-1 items-center justify-center overflow-y-auto p-6">
+      <div className="flex-1 overflow-y-auto p-6">
+        <div className="flex min-h-full w-full items-center justify-center">
         {stage === 'intro' && (
           <Card elevated className="w-full max-w-2xl">
             <h2 className="text-xl font-semibold text-[#F1F3F7]">{exercise.name}</h2>
@@ -353,6 +449,28 @@ export const AssessmentRunner: React.FC = () => {
               </div>
             </div>
 
+            <div className="mt-4 rounded-lg border border-[#292F3B] bg-[#11141B] p-3">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-[#9299A8]">
+                Pre-Session Readiness Context Tag
+              </div>
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {READINESS_TAGS.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    onClick={() => setReadinessTag(tag)}
+                    className={`rounded-md border px-2.5 py-1 text-xs transition-colors ${
+                      readinessTag === tag
+                        ? 'border-[#4D8DFF] bg-[#4D8DFF]/20 font-semibold text-[#F1F3F7]'
+                        : 'border-[#292F3B] bg-[#171B24] text-[#9299A8] hover:text-[#F1F3F7]'
+                    }`}
+                  >
+                    {tag}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="mt-6 flex flex-wrap justify-end gap-3">
               <Button variant="secondary" onClick={() => setStage('practice')}>
                 Run Practice Round First (Recommended)
@@ -373,7 +491,7 @@ export const AssessmentRunner: React.FC = () => {
                 Skip Practice & Start Now
               </Button>
             </div>
-            {renderArena(true)}
+            <div className="max-w-full overflow-x-auto">{renderArena(true)}</div>
           </div>
         )}
 
@@ -388,7 +506,9 @@ export const AssessmentRunner: React.FC = () => {
           </div>
         )}
 
-        {stage === 'running' && renderArena(false)}
+        {stage === 'running' && (
+          <div className="max-w-full overflow-x-auto">{renderArena(false)}</div>
+        )}
 
         {stage === 'interrupted' && (
           <Card elevated className="w-full max-w-lg text-center">
@@ -410,7 +530,7 @@ export const AssessmentRunner: React.FC = () => {
         )}
 
         {stage === 'completed' && (
-          <Card elevated className="w-full max-w-3xl space-y-5">
+          <Card elevated className="w-full max-w-5xl space-y-4">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
                 <CheckCircle2 className="h-6 w-6 text-[#35C98B]" />
@@ -427,7 +547,7 @@ export const AssessmentRunner: React.FC = () => {
             </div>
 
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              {resultMetrics.slice(0, 8).map((m) => (
+              {resultMetrics.map((m) => (
                 <MetricTile
                   key={m.name}
                   label={m.label}
@@ -439,11 +559,20 @@ export const AssessmentRunner: React.FC = () => {
               ))}
             </div>
 
-            {shotOffsets.length > 0 && (
-              <ImpactDispersionPlot
-                shots={shotOffsets}
-                targetRadiusPx={effectiveConfig.targetSizePx / 2}
-              />
+            {shotOffsets.length > 0 ? (
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 items-stretch">
+                <div className="lg:col-span-4">
+                  <ImpactDispersionPlot
+                    shots={shotOffsets}
+                    targetRadiusPx={effectiveConfig.targetSizePx / 2}
+                  />
+                </div>
+                <div className="lg:col-span-8">
+                  <CursorDisplacementMap events={completedEvents} />
+                </div>
+              </div>
+            ) : (
+              <CursorDisplacementMap events={completedEvents} />
             )}
 
             {tradeoff.quadrant !== 'insufficient_data' && (
@@ -494,6 +623,58 @@ export const AssessmentRunner: React.FC = () => {
               </div>
             )}
 
+            {activeRunner.gauntletQueue &&
+              (activeRunner.gauntletIndex ?? 0) + 1 === activeRunner.gauntletQueue.length && (() => {
+                const finalStages = [
+                  ...(activeRunner.gauntletStageResults ?? []),
+                  {
+                    exerciseId: exercise.id,
+                    name: exercise.name,
+                    score: computeStageScore(resultMetrics),
+                    acc,
+                    medRt,
+                  },
+                ];
+                const validScores = finalStages
+                  .map((s) => s.score)
+                  .filter((v): v is number => v !== null);
+                const composite =
+                  validScores.length > 0
+                    ? Math.round(validScores.reduce((a, b) => a + b, 0) / validScores.length)
+                    : null;
+                return (
+                  <div className="rounded-lg border border-[#35C98B]/40 bg-[#35C98B]/10 p-4 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-[#35C98B]">
+                        {activeRunner.isWarmup
+                          ? 'Daily Warmup Routine Complete — Stage Scorecard'
+                          : '4-Stage Combat Gauntlet Complete — Unified Scorecard'}
+                      </span>
+                      {composite !== null && (
+                        <Badge tone="green">Composite Mean: {composite} / 100</Badge>
+                      )}
+                    </div>
+                    <div className="mt-3 grid grid-cols-1 gap-2 md:grid-cols-2">
+                      {finalStages.map((st, idx) => (
+                        <div
+                          key={`${st.exerciseId}-${idx}`}
+                          className="flex items-center justify-between rounded border border-[#292F3B] bg-[#11141B] px-3 py-2 tabular-nums"
+                        >
+                          <span className="font-medium text-[#F1F3F7]">
+                            {idx + 1}. {st.name}
+                          </span>
+                          <span className="text-[#9299A8]">
+                            Score: <strong className="text-[#F1F3F7]">{st.score ?? 'N/A'}</strong>
+                            {st.acc !== null ? ` • ${Math.round(st.acc)}%` : ''}
+                            {st.medRt !== null ? ` • ${Math.round(st.medRt)}ms` : ''}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
+
             <div className="flex flex-wrap justify-between gap-3 pt-2">
               <div className="flex items-center gap-1.5 text-xs text-[#9299A8]">
                 <AlertTriangle className="h-3.5 w-3.5 text-[#E7AC50]" />
@@ -508,36 +689,77 @@ export const AssessmentRunner: React.FC = () => {
                         const nextId = activeRunner.gauntletQueue![nextIdx];
                         const nextDef = EXERCISE_MAP[nextId];
                         if (!nextDef) return;
+                        const currentStageEntry = {
+                          exerciseId: exercise.id,
+                          name: exercise.name,
+                          score: computeStageScore(resultMetrics),
+                          acc,
+                          medRt,
+                        };
+                        const prevStages = activeRunner.gauntletStageResults ?? [];
                         setStage('intro');
                         setShotOffsets([]);
+                        setCompletedEvents([]);
                         setResultMetrics([]);
                         startRunner({
-                          mode: 'assessment',
+                          mode: activeRunner.mode,
                           exerciseId: nextId,
                           config: { ...nextDef.defaultConfig, seed: Date.now() % 1000000 },
                           gauntletQueue: activeRunner.gauntletQueue,
                           gauntletIndex: nextIdx,
+                          gauntletStageResults: [...prevStages, currentStageEntry],
+                          isWarmup: activeRunner.isWarmup,
                         });
                       }}
                     >
-                      Next Gauntlet Stage ({(activeRunner.gauntletIndex ?? 0) + 2}/
-                      {activeRunner.gauntletQueue.length}) →
+                      Next {activeRunner.isWarmup ? 'Warmup' : 'Gauntlet'} Stage (
+                      {(activeRunner.gauntletIndex ?? 0) + 2}/{activeRunner.gauntletQueue.length}) →
                     </Button>
                   )}
                 <Button
+                  size="sm"
                   variant="secondary"
                   onClick={() => {
+                    setStage('intro');
+                    setShotOffsets([]);
+                    setCompletedEvents([]);
+                    setResultMetrics([]);
+                    startRunner({
+                      ...activeRunner,
+                      config: { ...activeRunner.config, seed: Date.now() % 1000000 },
+                    });
+                  }}
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  Run Again
+                </Button>
+                <Button
+                  variant="secondary"
+                  onClick={() => {
+                    if (document.fullscreenElement) {
+                      void document.exitFullscreen?.().catch(() => {});
+                    }
                     closeRunner();
                     setActiveNav(activeRunner.mode === 'training' ? 'training' : 'performance');
                   }}
                 >
                   View {activeRunner.mode === 'training' ? 'Training Progression' : 'Diagnostics & Analytics'}
                 </Button>
-                <Button onClick={closeRunner}>Done</Button>
+                <Button
+                  onClick={() => {
+                    if (document.fullscreenElement) {
+                      void document.exitFullscreen?.().catch(() => {});
+                    }
+                    closeRunner();
+                  }}
+                >
+                  Done
+                </Button>
               </div>
             </div>
           </Card>
         )}
+        </div>
       </div>
     </div>
   );

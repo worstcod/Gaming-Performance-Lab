@@ -8,9 +8,11 @@ export const Card: React.FC<{
   elevated?: boolean;
 }> = ({ children, className = '', elevated = false }) => (
   <div
-    className={`rounded-xl border border-[#292F3B] ${
-      elevated ? 'bg-[#1D2330]' : 'bg-[#171B24]'
-    } p-5 ${className}`}
+    className={`rounded-xl border border-[#2A3142] ${
+      elevated
+        ? 'bg-gradient-to-b from-[#1E2534] to-[#171C27]'
+        : 'bg-gradient-to-b from-[#191E29] to-[#141822]'
+    } p-5 shadow-[0_10px_28px_rgba(0,0,0,0.34),inset_0_1px_0_rgba(255,255,255,0.04)] ${className}`}
   >
     {children}
   </div>
@@ -74,9 +76,9 @@ export const Button: React.FC<
 > = ({ variant = 'primary', size = 'md', className = '', children, ...rest }) => {
   const variantCls =
     variant === 'primary'
-      ? 'bg-[#4D8DFF] text-white hover:bg-[#3B7BEE] border-transparent'
+      ? 'bg-gradient-to-b from-[#5896FF] to-[#3A7AEF] text-white hover:from-[#68A2FF] hover:to-[#4785F5] border-[#7AAEFF]/30 shadow-[0_2px_12px_rgba(77,141,255,0.28)]'
       : variant === 'secondary'
-      ? 'bg-[#1D2330] text-[#F1F3F7] hover:bg-[#252D3D] border-[#292F3B]'
+      ? 'bg-[#1D2330] text-[#F1F3F7] hover:bg-[#262F42] border-[#313A4C]'
       : variant === 'danger'
       ? 'bg-[#F16B72]/15 text-[#F16B72] hover:bg-[#F16B72]/25 border-[#F16B72]/40'
       : 'bg-transparent text-[#9299A8] hover:text-[#F1F3F7] hover:bg-[#1D2330] border-transparent';
@@ -116,8 +118,19 @@ export const MetricTile: React.FC<{
       ? 'text-[#4D8DFF]'
       : 'text-[#F1F3F7]';
 
+  const borderTop =
+    tone === 'green'
+      ? 'border-t-[#35C98B]/60'
+      : tone === 'amber'
+      ? 'border-t-[#E7AC50]/60'
+      : tone === 'red'
+      ? 'border-t-[#F16B72]/60'
+      : tone === 'blue'
+      ? 'border-t-[#4D8DFF]/60'
+      : 'border-t-[#292F3B]';
+
   return (
-    <div className="rounded-lg border border-[#292F3B] bg-[#11141B] p-3.5">
+    <div className={`rounded-lg border border-[#292F3B] border-t-2 ${borderTop} bg-gradient-to-b from-[#141923] to-[#10131B] p-3.5`}>
       <div className="text-xs font-medium text-[#9299A8]">{label}</div>
       <div className={`mt-1 flex items-baseline gap-1 text-2xl font-semibold tabular-nums ${valueColor}`}>
         <span>{value}</span>

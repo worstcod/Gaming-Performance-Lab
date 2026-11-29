@@ -91,16 +91,16 @@ Data is stored locally in **SQLite 3** (`sql.js` WASM engine in the Main process
 
 ---
 
-## 5. Assessment Modules & What Each Task Tests
+## 5. Assessment Modules & What Each Task Tests (38 2D Tasks + 6 3D Modes = 44 Total)
 
 | Domain | Tasks Included | Primary Constructs Tested |
 | --- | --- | --- |
 | **Mouse Control** | `mouse_basic_acquisition`, `mouse_precision`, `mouse_precision_alt` (alt), `mouse_flicking`, `mouse_tracking`, `mouse_tracking_alt` (alt), `mouse_clicking` | Fitts's Law acquisition, endpoint error, ballistic overshoot/undershoot, continuous pursuit RMSE, cadence timing |
-| **Keyboard** | `keyboard_recognition`, `keyboard_directional`, `keyboard_combinations`, `keyboard_sustained` | Keystroke latency, hold duration, opposite-key counter-strafe transitions, multi-key chords, block stability |
+| **Keyboard** | `keyboard_recognition`, `keyboard_directional`, `keyboard_combinations`, `keyboard_sustained`, `keyboard_counter_strafe` | Keystroke latency, hold duration, opposite-key counter-strafe braking (`time_to_stop_ms`, `premature_moving_shots_pct`), multi-key chords, block stability |
 | **Visual Perception** | `visual_detection`, `visual_discrimination`, `visual_search`, `visual_peripheral`, `visual_motion` | Signal detection, feature discrimination, conjunction search, peripheral cue awareness, coherent motion direction |
 | **Reaction** | `reaction_simple`, `reaction_choice`, `reaction_go_nogo`, `reaction_anticipatory`, `reaction_multi_stimulus`, `reaction_auditory` (optional) | Simple RT distribution, Hick-Hyman choice RT, motor inhibition, coincidence timing, multi-cue priority, audio RT |
 | **Cognitive** | `cognitive_sustained_attention`, `cognitive_selective_attention`, `cognitive_divided_attention`, `cognitive_working_memory`, `cognitive_task_switching`, `cognitive_inhibition`, `cognitive_pattern_recognition` | Vigilance, Eriksen flanker interference, dual-stream attention, visuospatial span, switch cost, stop-signal inhibition, pattern inference |
-| **Coordination** | `coordination_dual_task`, `coordination_fps_integrated`, `coordination_transfer_unfamiliar` (transfer) | Dual-task interference cost (single vs simultaneous), simultaneous strafe/dodge/track/lock combat, unfamiliar transfer |
+| **Coordination** | `coordination_dual_task`, `coordination_fps_integrated`, `coordination_moba_kiting`, `coordination_rts_macro`, `coordination_transfer_unfamiliar` (transfer) | Dual-task interference cost, simultaneous strafe/dodge/track/lock combat, MOBA orb-walk kiting & skillshot dodge, RTS box-select + group hotkeys, unfamiliar transfer |
 | **Decision-Making** | `decision_target_priority`, `decision_conflicting_cues` | Multi-threat prioritization under changing rules, conflicting cue resolution |
 | **Consistency** | `endurance_sustained_block` | 3-block accuracy/RT drift, timing variability, post-error recovery latency |
 
@@ -120,6 +120,9 @@ The **3D Range** section operates in true 3D camera rotation space via the brows
   1. **3D Gridshot (Target Switching):** 3 simultaneous 3D spheres distributed across yaw/pitch/depth; hit one and another spawns immediately to train chaining speed and 3D transition precision.
   2. **3D Strafing Sphere:** Continuous 3D target moving laterally and in depth; measures 3D lock-on % and angular tracking error (`°`).
   3. **3D Head-Level Micro-Flick:** Rapid targets appearing along horizon head-height offsets to train horizontal crosshair placement and micro-corrections.
+  4. **3D Corner-Peek & Go/No-Go:** Hostile silhouettes swing from behind 3D corner cover walls while occasional friendly green silhouettes test trigger restraint.
+  5. **3D Spray / Recoil Control:** Full-auto hold-to-spray bursts applying deterministic vertical and horizontal recoil kick while pulling down onto the target.
+  6. **3D Sensitivity A/B Finder:** Runs 0.85×, 1.00×, and 1.15× sensitivity in three 12s blocks and compares per-multiplier accuracy & acquisition time with one-click Apply.
 
 ---
 
@@ -145,6 +148,7 @@ The **3D Range** section operates in true 3D camera rotation space via the brows
 - **Trajectory Deviation (`trajectory_deviation_px`):** Mean perpendicular distance of cursor points from the start-to-target line vector.
 - **Corrective Submovements (`corrective_movements_mean`):** Count of outward-then-inward radial reversals (`> 3 px`) approaching the target.
 - **Overshoot / Undershoot (`overshoot_rate_pct`, `undershoot_rate_pct`):** Longitudinal projection of the click onto the normalized start-to-target axis compared against `targetDistance ± 0.5 × radius`.
+- **Fitts's Law Index of Difficulty & Throughput (`ID`, `throughputBitsPerSec`):** Shannon Index of Difficulty `log2(D / W + 1)` and mean per-trial throughput `mean(ID_i / MT_i_sec)` (`bits/s`) over valid hits (`dist >= 15px, RT >= 100ms`), paired with an **8-Direction Polar Aim Radar** (`E` through `SE` accuracy, median RT, overshoot %) and interactive **Trial-by-Trial Mouse Path Replay** + **Post-Session Cursor Displacement Map**.
 - **Tracking RMSE (`tracking_error_px`):** `sqrt(mean(distancePx²))` sampled every `requestAnimationFrame`.
 - **Time on Target (`time_in_zone_pct`), Time Off Target (`loss_of_target_duration_ms`), Recovery Time (`recovery_time_mean_ms`):** Percentage of frames inside target radius, total ms spent outside radius, and mean duration from exiting to re-entering the zone.
 

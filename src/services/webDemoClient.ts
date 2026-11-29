@@ -177,8 +177,8 @@ export function createWebDemoApi(): GplElectronApi {
     async appendAssessmentEvents(sessionId, events) {
       const st = loadState();
       const existing = st.events[sessionId] ?? [];
-      // Keep browser demo storage compact
-      st.events[sessionId] = [...existing, ...events].slice(-250);
+      // Keep sufficient samples for full cursor displacement & replay maps while bounding demo storage
+      st.events[sessionId] = [...existing, ...events].slice(-800);
       saveState(st);
       return { saved: events.length };
     },

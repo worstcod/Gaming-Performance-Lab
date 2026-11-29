@@ -2,9 +2,11 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Volume2 } from 'lucide-react';
 import {
   buildTrialMetrics,
+  makeMetric,
   TrialSummaryInput,
 } from '../../../core/analytics-engine/metricCalculator';
 import { createSeededRng } from '../../../core/assessment-engine/exerciseRegistry';
+import { pickNonOverlappingPoint2D } from '../../../core/utils/spatialPlacement';
 import { Badge, Button } from '../../../components/ui';
 import { ArenaProps } from './MouseTaskArena';
 
@@ -14,17 +16,26 @@ interface SearchItem {
   y: number;
   shape: 'circle' | 'square' | 'diamond' | 'triangle';
   color: string;
+  notchDeg?: number;
   isTarget: boolean;
 }
 
 const ARENA_W = 860;
 const ARENA_H = 480;
 
+let sharedReactionAudioCtx: AudioContext | null = null;
+
 export function playToneHz(hz = 880, durationSec = 0.14): boolean {
   try {
     const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
     if (!AudioCtx) return false;
-    const ctx = new AudioCtx();
+    if (!sharedReactionAudioCtx || sharedReactionAudioCtx.state === 'closed') {
+      sharedReactionAudioCtx = new AudioCtx();
+    }
+    if (sharedReactionAudioCtx.state === 'suspended') {
+      void sharedReactionAudioCtx.resume();
+    }
+    const ctx = sharedReactionAudioCtx;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
@@ -35,7 +46,6 @@ export function playToneHz(hz = 880, durationSec = 0.14): boolean {
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + durationSec);
-    setTimeout(() => void ctx.close(), 300);
     return true;
   } catch {
     return false;
@@ -47,22 +57,28 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
   config,
   isPractice,
   recorder,
+  playerSettings,
   onComplete,
 }) => {
   const rng = useMemo(
     () => createSeededRng(config.seed + (isPractice ? 131 : 0)),
     [config.seed, isPractice]
   );
+  const audioOn = playerSettings?.audioEnabled ?? true;
   const totalTrials = isPractice ? 4 : config.trialCount;
   const trialsRef = useRef<TrialSummaryInput[]>([]);
   const completedRef = useRef(false);
   const resolvedRef = useRef(-1);
   const stimStartRef = useRef(0);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
 
   const [trialIndex, setTrialIndex] = useState(0);
   const [feedback, setFeedback] = useState('Get ready');
   const [searchItems, setSearchItems] = useState<SearchItem[]>([]);
   const [targetAbsentTrial, setTargetAbsentTrial] = useState(false);
+  const [refNotchDeg, setRefNotchDeg] = useState<number>(0);
+  const searchSetSizesRef = useRef<{ setSize: number; rt: number; correct: boolean }[]>([]);
+  const currentSetSizeRef = useRef<number>(16);
 
   // Reaction states
   const [beaconState, setBeaconState] = useState<'wait' | 'go' | 'nogo' | 'choice' | 'multi'>('wait');
@@ -71,6 +87,7 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
 
   // Peripheral states
   const [centralGreen, setCentralGreen] = useState(false);
+  const [centralDecoy, setCentralDecoy] = useState(false);
   const [peripheralSide, setPeripheralSide] = useState<'left' | 'right' | null>(null);
 
   // Motion states
@@ -86,7 +103,26 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
     if (nextIdx >= totalTrials) {
       if (!completedRef.current) {
         completedRef.current = true;
-        onComplete(buildTrialMetrics(trialsRef.current));
+        const metrics = buildTrialMetrics(trialsRef.current);
+        if (exercise.subMode === 'search') {
+          const valid = searchSetSizesRef.current.filter((s) => s.correct && s.rt >= 100);
+          if (valid.length >= 4) {
+            const mx = valid.reduce((a, b) => a + b.setSize, 0) / valid.length;
+            const my = valid.reduce((a, b) => a + b.rt, 0) / valid.length;
+            let num = 0;
+            let den = 0;
+            for (const s of valid) {
+              num += (s.setSize - mx) * (s.rt - my);
+              den += (s.setSize - mx) ** 2;
+            }
+            if (den > 0.1) {
+              metrics.push(
+                makeMetric('search_slope_ms_per_item', 'Visual Search Slope', Math.max(0, num / den), 'ms/item', valid.length)
+              );
+            }
+          }
+        }
+        onComplete(metrics);
       }
       return true;
     }
@@ -99,22 +135,34 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
     if (exercise.engineKind !== 'visual_search') return;
     const isDetect = exercise.subMode === 'detection';
     const isDiscrim = exercise.subMode === 'discrimination';
-    const absent = isDetect && trialIndex % 4 === 3;
+    const absent = isDetect && trialIndex > 0 && rng() < 0.28;
     setTargetAbsentTrial(absent);
 
-    const distractorN = config.distractorCount || (isDetect ? 8 : isDiscrim ? 7 : 16);
-    const items: SearchItem[] = [];
-    const shapes: SearchItem['shape'][] = ['circle', 'square', 'diamond', 'triangle'];
-    const colors = ['#4D8DFF', '#8B7CFF', '#E7AC50', '#35C98B'];
+    // Conjunction search cycles set sizes [8, 14, 20] to compute search slope
+    const setSizes = [8, 14, 20];
+    const distractorN = isDetect
+      ? config.distractorCount || 8
+      : isDiscrim
+      ? config.distractorCount || 8
+      : setSizes[trialIndex % setSizes.length] - 1;
+    currentSetSizeRef.current = distractorN + 1;
 
-    const placeNonOverlapping = (): { x: number; y: number } => {
-      for (let tries = 0; tries < 25; tries += 1) {
-        const x = 60 + rng() * (ARENA_W - 120);
-        const y = 60 + rng() * (ARENA_H - 120);
-        if (items.every((it) => Math.hypot(it.x - x, it.y - y) > 48)) return { x, y };
-      }
-      return { x: 80 + rng() * (ARENA_W - 160), y: 80 + rng() * (ARENA_H - 160) };
-    };
+    const notchAngles = [0, 90, 180, 270];
+    const targetNotch = notchAngles[Math.floor(rng() * notchAngles.length)];
+    setRefNotchDeg(targetNotch);
+
+    const items: SearchItem[] = [];
+
+    const placeNonOverlapping = (): { x: number; y: number } =>
+      pickNonOverlappingPoint2D({
+        existing: items,
+        minDistancePx: 58,
+        minX: 60,
+        maxX: ARENA_W - 60,
+        minY: 78,
+        maxY: ARENA_H - 60,
+        rng,
+      });
 
     if (!absent) {
       const pos = placeNonOverlapping();
@@ -122,34 +170,48 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
         id: 'target',
         x: pos.x,
         y: pos.y,
-        shape: isDetect ? 'circle' : isDiscrim ? 'diamond' : 'circle',
+        shape: isDetect ? 'circle' : isDiscrim ? 'circle' : 'circle',
         color: isDetect ? '#5CA0FF' : isDiscrim ? '#4D8DFF' : '#35C98B',
+        notchDeg: isDiscrim ? targetNotch : undefined,
         isTarget: true,
       });
     }
 
+    const otherNotches = notchAngles.filter((a) => a !== targetNotch);
     for (let i = 0; i < distractorN; i += 1) {
       const pos = placeNonOverlapping();
-      const shape = isDetect
-        ? 'circle'
-        : isDiscrim
-        ? (i % 2 === 0 ? 'square' : 'triangle')
-        : shapes[(i % 3) + 1];
-      const color = isDetect
-        ? '#394152'
-        : isDiscrim
-        ? '#4D8DFF'
-        : colors[i % colors.length] === '#35C98B'
-        ? '#8B7CFF'
-        : colors[i % colors.length];
-      items.push({
-        id: `d-${i}`,
-        x: pos.x,
-        y: pos.y,
-        shape,
-        color,
-        isTarget: false,
-      });
+      if (isDetect) {
+        items.push({
+          id: `d-${i}`,
+          x: pos.x,
+          y: pos.y,
+          shape: 'circle',
+          color: '#394152',
+          isTarget: false,
+        });
+      } else if (isDiscrim) {
+        // Orientation notch discrimination among identical blue circles
+        items.push({
+          id: `d-${i}`,
+          x: pos.x,
+          y: pos.y,
+          shape: 'circle',
+          color: '#4D8DFF',
+          notchDeg: otherNotches[i % otherNotches.length],
+          isTarget: false,
+        });
+      } else {
+        // Conjunction Search: half Green Squares (same color), half Blue Circles (same shape)
+        const sameColor = i % 2 === 0;
+        items.push({
+          id: `d-${i}`,
+          x: pos.x,
+          y: pos.y,
+          shape: sameColor ? 'square' : 'circle',
+          color: sameColor ? '#35C98B' : '#4D8DFF',
+          isTarget: false,
+        });
+      }
     }
 
     setSearchItems(items);
@@ -158,7 +220,8 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
     recorder.record('stimulus_presented', {
       nowMs: now,
       stimulusId: `vis-${trialIndex}`,
-      expectedAction: absent ? 'Space_absent' : 'click_target',
+      expectedAction: absent ? 'withhold_or_Space' : 'click_target',
+      payload: { subMode: exercise.subMode, setSize: currentSetSizeRef.current },
     });
 
     const timer = window.setTimeout(() => {
@@ -166,10 +229,11 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
       resolvedRef.current = trialIndex;
       trialsRef.current.push({
         trialIndex,
-        correct: false,
+        correct: absent,
         missed: !absent,
+        isNoGo: absent,
       });
-      setFeedback('Timed out');
+      setFeedback(absent ? 'Correct signal-absent hold' : 'Timed out');
       finishIfDone(trialIndex + 1);
     }, config.responseWindowMs);
     return () => window.clearTimeout(timer);
@@ -180,10 +244,13 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
   useEffect(() => {
     if (exercise.engineKind !== 'visual_peripheral') return;
     setCentralGreen(false);
+    setCentralDecoy(false);
     setPeripheralSide(null);
 
     const delay = 450 + rng() * 650;
-    const isPeripheral = trialIndex % 2 === 1;
+    const roll = rng();
+    const isPeripheral = roll < 0.68;
+    const hasCentralInterference = isPeripheral && roll < 0.34;
     const side: 'left' | 'right' = rng() > 0.5 ? 'left' : 'right';
 
     const t1 = window.setTimeout(() => {
@@ -191,6 +258,7 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
       stimStartRef.current = now;
       if (isPeripheral) {
         setPeripheralSide(side);
+        if (hasCentralInterference) setCentralDecoy(true);
       } else {
         setCentralGreen(true);
       }
@@ -198,6 +266,7 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
         nowMs: now,
         stimulusId: `periph-${trialIndex}`,
         expectedAction: isPeripheral ? 'KeyF' : 'KeyJ',
+        payload: { isPeripheral, hasCentralInterference },
       });
     }, delay);
 
@@ -240,22 +309,29 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
         coherent: rng() < 0.65,
         angle: rng() * Math.PI * 2,
       }));
-      const speed = (config.targetSpeedPxPerSec || 170) / 60;
-      const vx = dir === 'right' ? speed : dir === 'left' ? -speed : 0;
-      const vy = dir === 'down' ? speed : dir === 'up' ? -speed : 0;
+      const baseSpeed = config.targetSpeedPxPerSec || 170;
+      const ux = dir === 'right' ? 1 : dir === 'left' ? -1 : 0;
+      const uy = dir === 'down' ? 1 : dir === 'up' ? -1 : 0;
+      let lastFrame = performance.now();
 
-      const draw = () => {
+      const draw = (frameNow: number) => {
         if (!ctx) return;
+        const dt = Math.min(0.05, Math.max(0.004, (frameNow - lastFrame) / 1000));
+        lastFrame = frameNow;
+        const elapsed = frameNow - now;
+        const burstMult = elapsed > config.responseWindowMs * 0.42 ? 1.85 : 1.0;
+        const speedPx = baseSpeed * burstMult;
+
         ctx.fillStyle = '#0B0D12';
         ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = '#7AAEFF';
+        ctx.fillStyle = burstMult > 1 ? '#35C98B' : '#7AAEFF';
         for (const d of dots) {
           if (d.coherent) {
-            d.x = (d.x + vx + canvas.width) % canvas.width;
-            d.y = (d.y + vy + canvas.height) % canvas.height;
+            d.x = (d.x + ux * speedPx * dt + canvas.width) % canvas.width;
+            d.y = (d.y + uy * speedPx * dt + canvas.height) % canvas.height;
           } else {
-            d.x = (d.x + Math.cos(d.angle) * speed * 0.7 + canvas.width) % canvas.width;
-            d.y = (d.y + Math.sin(d.angle) * speed * 0.7 + canvas.height) % canvas.height;
+            d.x = (d.x + Math.cos(d.angle) * speedPx * 0.65 * dt + canvas.width) % canvas.width;
+            d.y = (d.y + Math.sin(d.angle) * speedPx * 0.65 * dt + canvas.height) % canvas.height;
           }
           ctx.beginPath();
           ctx.arc(d.x, d.y, 3.2, 0, Math.PI * 2);
@@ -287,15 +363,22 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
 
     if (exercise.subMode === 'anticipatory') {
       const startMs = performance.now();
-      const speed = config.targetSpeedPxPerSec || 260;
+      const baseSpeed = config.targetSpeedPxPerSec || 260;
+      const trialSpeed = baseSpeed * (0.72 + rng() * 0.58);
       const gateX = 560;
       const startX = 80;
-      gateCrossTimeRef.current = startMs + ((gateX - startX) / speed) * 1000;
+      gateCrossTimeRef.current = startMs + ((gateX - startX) / trialSpeed) * 1000;
       stimStartRef.current = startMs;
+      recorder.record('stimulus_presented', {
+        nowMs: startMs,
+        stimulusId: `ant-${trialIndex}`,
+        expectedAction: 'coincidence_gate',
+        payload: { speed: trialSpeed, gateX },
+      });
       let raf = 0;
 
       const tick = (now: number) => {
-        const x = startX + ((now - startMs) / 1000) * speed;
+        const x = startX + ((now - startMs) / 1000) * trialSpeed;
         barPosRef.current = x;
         if (barElRef.current) {
           barElRef.current.style.transform = `translate3d(${x}px, 0, 0)`;
@@ -315,7 +398,7 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
 
     setBeaconState('wait');
     const foreperiod = 650 + rng() * 1350;
-    const isNoGo = exercise.subMode === 'go_nogo' && trialIndex % 4 === 2;
+    const isNoGo = exercise.subMode === 'go_nogo' && trialIndex > 0 && rng() < 0.28;
     const keys: ('KeyA' | 'KeyW' | 'KeyD' | 'KeyS')[] = ['KeyA', 'KeyW', 'KeyD', 'KeyS'];
     const chosen = keys[Math.floor(rng() * (config.targetCount === 2 ? 2 : 4))];
     const highPri = rng() > 0.45;
@@ -324,7 +407,12 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
       const now = performance.now();
       stimStartRef.current = now;
       if (exercise.subMode === 'auditory') {
-        playToneHz(880, 0.16);
+        if (!audioOn) {
+          setAudioNotice('Audio FX is muted — unmute top bar or click Test Tone to enable sound.');
+        } else {
+          const played = playToneHz(880, 0.16);
+          setAudioNotice(played ? null : 'Browser blocked audio tone — click Test Tone to unlock audio.');
+        }
         setBeaconState('go');
       } else if (exercise.subMode === 'go_nogo') {
         setBeaconState(isNoGo ? 'nogo' : 'go');
@@ -372,11 +460,15 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
       }
       if (e.repeat || completedRef.current || resolvedRef.current >= trialIndex) return;
       const now = performance.now();
-
       if (exercise.engineKind === 'visual_search' && e.code === 'Space') {
         resolvedRef.current = trialIndex;
         const rt = now - stimStartRef.current;
         const ok = targetAbsentTrial;
+        recorder.record('key_down', {
+          nowMs: now,
+          stimulusId: `vis-${trialIndex}`,
+          actualAction: 'Space',
+        });
         trialsRef.current.push({
           trialIndex,
           correct: ok,
@@ -393,6 +485,11 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
         if (!centralGreen && !peripheralSide) return;
         resolvedRef.current = trialIndex;
         const rt = now - stimStartRef.current;
+        recorder.record('key_down', {
+          nowMs: now,
+          stimulusId: `periph-${trialIndex}`,
+          actualAction: e.code,
+        });
         const ok =
           (peripheralSide !== null && e.code === 'KeyF') ||
           (centralGreen && e.code === 'KeyJ');
@@ -422,6 +519,11 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
         if (!chosenDir) return;
         resolvedRef.current = trialIndex;
         const rt = now - stimStartRef.current;
+        recorder.record('key_down', {
+          nowMs: now,
+          stimulusId: `mot-${trialIndex}`,
+          actualAction: chosenDir,
+        });
         const ok = chosenDir === motionDir;
         trialsRef.current.push({
           trialIndex,
@@ -435,6 +537,11 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
       }
 
       if (exercise.engineKind === 'reaction_paradigm') {
+        recorder.record('key_down', {
+          nowMs: now,
+          stimulusId: `rxn-${trialIndex}`,
+          actualAction: e.code,
+        });
         if (exercise.subMode === 'anticipatory' && e.code === 'Space') {
           resolvedRef.current = trialIndex;
           const errMs = now - gateCrossTimeRef.current;
@@ -450,6 +557,7 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
         }
 
         if (beaconState === 'wait') {
+          if (!['Space', 'Enter', 'KeyA', 'KeyW', 'KeyD', 'KeyS'].includes(e.code)) return;
           // Anticipatory response before stimulus
           resolvedRef.current = trialIndex;
           trialsRef.current.push({
@@ -506,11 +614,26 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
   const handleSearchClick = (item: SearchItem) => {
     if (resolvedRef.current >= trialIndex || completedRef.current) return;
     resolvedRef.current = trialIndex;
-    const rt = performance.now() - stimStartRef.current;
+    const now = performance.now();
+    const rt = now - stimStartRef.current;
+    recorder.record('pointer_down', {
+      nowMs: now,
+      stimulusId: `vis-${trialIndex}`,
+      actualAction: item.isTarget ? 'hit' : 'miss',
+      payload: { x: item.x, y: item.y, rt },
+    });
+    if (exercise.subMode === 'search') {
+      searchSetSizesRef.current.push({
+        setSize: currentSetSizeRef.current,
+        rt,
+        correct: item.isTarget,
+      });
+    }
     trialsRef.current.push({
       trialIndex,
       correct: item.isTarget,
       falseAlarm: !item.isTarget,
+      isNoGo: targetAbsentTrial,
       responseTimeMs: item.isTarget ? rt : undefined,
     });
     setFeedback(item.isTarget ? `Found • ${Math.round(rt)} ms` : 'Wrong distractor clicked');
@@ -525,6 +648,12 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
     if (exercise.subMode === 'anticipatory') {
       resolvedRef.current = trialIndex;
       const errMs = now - gateCrossTimeRef.current;
+      recorder.record('pointer_down', {
+        nowMs: now,
+        stimulusId: `ant-${trialIndex}`,
+        actualAction: 'click_gate',
+        payload: { errMs },
+      });
       trialsRef.current.push({
         trialIndex,
         correct: Math.abs(errMs) <= 130,
@@ -546,22 +675,44 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
     if (exercise.subMode === 'multi_stimulus') {
       resolvedRef.current = trialIndex;
       const rt = now - stimStartRef.current;
-      const ok = Boolean(clickedHighPriorityDiamond && multiHasHighPriority);
+      // If P1 Diamond is shown, must click Diamond; if only Circle is shown, clicking Circle (or Space) is valid
+      const clickedCircleOnly = clickedHighPriorityDiamond === false && !multiHasHighPriority;
+      const ok = Boolean(clickedHighPriorityDiamond && multiHasHighPriority) || clickedCircleOnly;
+      recorder.record('pointer_down', {
+        nowMs: now,
+        stimulusId: `rxn-${trialIndex}`,
+        actualAction: clickedHighPriorityDiamond ? 'click_p1' : 'click_circle',
+        payload: { ok, rt },
+      });
       trialsRef.current.push({
         trialIndex,
         correct: ok,
         falseAlarm: !ok,
         responseTimeMs: ok ? rt : undefined,
       });
-      setFeedback(ok ? `Priority hit • ${Math.round(rt)} ms` : 'Incorrect target priority');
+      setFeedback(
+        ok
+          ? `${multiHasHighPriority ? 'Priority hit' : 'Circle hit'} • ${Math.round(rt)} ms`
+          : 'Incorrect target priority'
+      );
       finishIfDone(trialIndex + 1);
       return;
     }
 
-    if (exercise.subMode === 'simple' || exercise.subMode === 'go_nogo') {
+    if (
+      exercise.subMode === 'simple' ||
+      exercise.subMode === 'go_nogo' ||
+      exercise.subMode === 'auditory'
+    ) {
       resolvedRef.current = trialIndex;
       const rt = now - stimStartRef.current;
       const isNoGo = beaconState === 'nogo';
+      recorder.record('pointer_down', {
+        nowMs: now,
+        stimulusId: `rxn-${trialIndex}`,
+        actualAction: isNoGo ? 'false_alarm' : 'respond',
+        payload: { rt },
+      });
       trialsRef.current.push({
         trialIndex,
         correct: !isNoGo,
@@ -589,33 +740,62 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
           style={{ width: ARENA_W, height: ARENA_H }}
           className="relative overflow-hidden rounded-xl border border-[#292F3B] bg-[#0B0D12]"
         >
-          <div className="border-b border-[#292F3B] bg-[#11141B] px-4 py-2 text-xs text-[#F1F3F7]">
-            {exercise.subMode === 'detection'
-              ? 'Click the bright blue signal circle, OR press SPACE if no signal is present.'
-              : exercise.subMode === 'discrimination'
-              ? 'Click the BLUE DIAMOND target (ignore squares and triangles).'
-              : 'Click the GREEN CIRCLE target (ignore other shapes/colors).'}
+          <div className="flex items-center justify-between border-b border-[#292F3B] bg-[#11141B] px-4 py-2 text-xs text-[#F1F3F7]">
+            <span>
+              {exercise.subMode === 'detection'
+                ? 'Click the bright blue signal circle, OR press SPACE / wait if no signal is present.'
+                : exercise.subMode === 'discrimination'
+                ? `Find the circle with the exact ${refNotchDeg}° notch shown at top right.`
+                : `Conjunction Search (Set ${searchItems.length}): Click ONLY the GREEN CIRCLE (ignore green squares & blue circles).`}
+            </span>
+            {exercise.subMode === 'discrimination' && (
+              <div className="flex items-center gap-2 text-[11px] text-[#7AAEFF]">
+                <span>Ref Target:</span>
+                <div className="relative h-6 w-6 rounded-full bg-[#4D8DFF]">
+                  <div
+                    style={{
+                      transform: `rotate(${refNotchDeg}deg)`,
+                    }}
+                    className="absolute inset-0 flex justify-center"
+                  >
+                    <div className="h-2.5 w-1.5 bg-[#0B0D12]" />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
-          {searchItems.map((it) => (
-            <button
-              key={it.id}
-              type="button"
-              onClick={() => handleSearchClick(it)}
-              style={{
-                left: it.x - 16,
-                top: it.y - 16,
-                width: 32,
-                height: 32,
-                backgroundColor: it.color,
-                borderRadius: it.shape === 'circle' ? '9999px' : '4px',
-                transform: it.shape === 'diamond' ? 'rotate(45deg)' : undefined,
-                clipPath:
-                  it.shape === 'triangle' ? 'polygon(50% 0%, 0% 100%, 100% 100%)' : undefined,
-              }}
-              className="absolute transition-transform hover:scale-110"
-              aria-label={it.isTarget ? 'Target item' : 'Distractor item'}
-            />
-          ))}
+          {searchItems.map((it) => {
+            const sz = exercise.subMode === 'detection' ? Math.max(18, config.targetSizePx || 32) : 32;
+            return (
+              <button
+                key={it.id}
+                type="button"
+                onClick={() => handleSearchClick(it)}
+                style={{
+                  left: it.x - sz / 2,
+                  top: it.y - sz / 2,
+                  width: sz,
+                  height: sz,
+                  backgroundColor: it.color,
+                  borderRadius: it.shape === 'circle' ? '9999px' : '4px',
+                  transform: it.shape === 'diamond' ? 'rotate(45deg)' : undefined,
+                  clipPath:
+                    it.shape === 'triangle' ? 'polygon(50% 0%, 0% 100%, 100% 100%)' : undefined,
+                }}
+                className="absolute transition-transform hover:scale-110"
+                aria-label={it.isTarget ? 'Target item' : 'Distractor item'}
+              >
+                {it.notchDeg !== undefined && (
+                  <div
+                    style={{ transform: `rotate(${it.notchDeg}deg)` }}
+                    className="pointer-events-none absolute inset-0 flex justify-center"
+                  >
+                    <div className="h-3.5 w-2 bg-[#0B0D12]" />
+                  </div>
+                )}
+              </button>
+            );
+          })}
         </div>
       )}
 
@@ -632,14 +812,16 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
           )}
           <div className="text-center">
             <div
-              className={`mx-auto h-20 w-20 rounded-xl border-2 ${
+              className={`mx-auto h-20 w-20 rounded-xl border-2 transition-colors ${
                 centralGreen
-                  ? 'border-[#35C98B] bg-[#35C98B]/30'
+                  ? 'border-[#35C98B] bg-[#35C98B]/30 shadow-[0_0_18px_rgba(53,201,139,0.45)]'
+                  : centralDecoy
+                  ? 'border-[#E7AC50] bg-[#E7AC50]/20'
                   : 'border-[#292F3B] bg-[#171B24]'
               }`}
             />
             <p className="mt-4 text-xs text-[#9299A8]">
-              Press <strong>J</strong> for Center Green • Press <strong>F</strong> for Peripheral Flash
+              Press <strong>J</strong> for Center GREEN • Press <strong>F</strong> for Peripheral Flash (ignore amber center distraction)
             </p>
           </div>
         </div>
@@ -661,7 +843,7 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
 
       {exercise.engineKind === 'reaction_paradigm' && (
         <div
-          onPointerDown={() => handleReactionClick(false)}
+          onPointerDown={() => handleReactionClick()}
           style={{ width: ARENA_W, height: ARENA_H }}
           className="relative flex cursor-pointer flex-col items-center justify-center rounded-xl border border-[#292F3B] bg-[#0B0D12] p-6"
         >
@@ -716,32 +898,47 @@ export const VisualReactionTaskArena: React.FC<ArenaProps> = ({
                   <Button
                     size="sm"
                     variant="secondary"
+                    onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => {
                       e.stopPropagation();
-                      playToneHz(880, 0.16);
+                      const ok = playToneHz(880, 0.16);
+                      setAudioNotice(ok ? null : 'Browser blocked audio tone playback.');
                     }}
                   >
                     Test Tone
                   </Button>
                 </div>
               )}
+              {audioNotice && (
+                <div className="rounded-md border border-[#E7AC50]/50 bg-[#E7AC50]/10 px-3 py-1 text-xs text-[#E7AC50]">
+                  {audioNotice}
+                </div>
+              )}
 
               <div
                 className={`flex h-36 w-36 items-center justify-center rounded-2xl border-4 text-xl font-bold ${
-                  beaconState === 'go'
+                  beaconState === 'go' && !exercise.optionalAudio
                     ? 'border-[#35C98B] bg-[#35C98B]/30 text-[#35C98B]'
                     : beaconState === 'nogo'
                     ? 'border-[#F16B72] bg-[#F16B72]/30 text-[#F16B72]'
                     : beaconState === 'choice'
-                    ? 'border-[#4D8DFF] bg-[#4D8DFF]/25 text-[#F1F3F7]'
+                    ? choiceKey === 'KeyA'
+                      ? 'border-[#4D8DFF] bg-[#4D8DFF]/25 text-[#7AAEFF]'
+                      : choiceKey === 'KeyW'
+                      ? 'border-[#35C98B] bg-[#35C98B]/25 text-[#35C98B]'
+                      : choiceKey === 'KeyD'
+                      ? 'border-[#E7AC50] bg-[#E7AC50]/25 text-[#E7AC50]'
+                      : 'border-[#8B7CFF] bg-[#8B7CFF]/25 text-[#B4AAFF]'
                     : 'border-[#292F3B] bg-[#171B24] text-[#9299A8]'
                 }`}
               >
                 {beaconState === 'wait'
-                  ? 'WAIT...'
+                  ? exercise.optionalAudio
+                    ? 'LISTEN...'
+                    : 'WAIT...'
                   : beaconState === 'go'
                   ? exercise.optionalAudio
-                    ? 'TONE!'
+                    ? 'LISTEN...'
                     : 'GO!'
                   : beaconState === 'nogo'
                   ? 'NO-GO'

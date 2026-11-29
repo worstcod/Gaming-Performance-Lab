@@ -206,4 +206,34 @@ describe('Scoring, Diagnostics, Training & Transfer Engines', () => {
     expect(report.alternateFormTransfer.status).toBe('verified_transfer');
     expect(report.alternateFormTransfer.delta).toBeGreaterThan(5);
   });
+
+  it('blends mouse tracking into dual-task score, scores counter-strafe, and flags decision gaps', () => {
+    const dualZeroTrack = makeSession('d1', 'coordination_dual_task', [
+      { name: 'accuracy_pct', label: 'Accuracy', value: 100, unit: '%' },
+      { name: 'dual_task_accuracy_cost_pct', label: 'Cost', value: 0, unit: '%' },
+      { name: 'time_in_zone_pct', label: 'Time in Zone', value: 0, unit: '%' },
+    ]);
+    expect(scoreSessionMetrics(dualZeroTrack)).toBeLessThan(60);
+
+    const counterStrafeSlow = makeSession('cs1', 'keyboard_counter_strafe', [
+      { name: 'accuracy_pct', label: 'Accuracy', value: 85, unit: '%' },
+      { name: 'time_to_stop_ms', label: 'Stop', value: 320, unit: 'ms' },
+      { name: 'premature_moving_shots_pct', label: 'Moving', value: 40, unit: '%' },
+    ]);
+    const csScore = scoreSessionMetrics(counterStrafeSlow)!;
+    expect(csScore).toBeGreaterThan(20);
+    expect(csScore).toBeLessThan(75);
+
+    const decSess = makeSession('dec1', 'decision_conflicting_cues', [
+      { name: 'accuracy_pct', label: 'Accuracy', value: 62, unit: '%' },
+      { name: 'median_rt_ms', label: 'Median RT', value: 940, unit: 'ms' },
+    ]);
+    const diag = generateDiagnosticReport({
+      reportId: 'r-dec',
+      playerId: 'p1',
+      sessions: [decSess],
+      latestDevice: null,
+    });
+    expect(diag.findings.some((f) => f.category === 'decision_error')).toBe(true);
+  });
 });

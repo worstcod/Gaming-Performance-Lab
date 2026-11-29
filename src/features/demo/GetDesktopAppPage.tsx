@@ -8,7 +8,8 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
-import { Badge, Button, Card, SectionHeader } from '../../components/ui';
+import { EXERCISE_REGISTRY } from '../../core/assessment-engine/exerciseRegistry';
+import { Badge, Card, SectionHeader } from '../../components/ui';
 
 const REPO_URL = 'https://github.com/worstcod/Gaming-Performance-Lab';
 const RELEASES_URL = 'https://github.com/worstcod/Gaming-Performance-Lab/releases';
@@ -18,21 +19,27 @@ export const GetDesktopAppPage: React.FC = () => {
     <div className="space-y-6">
       <SectionHeader
         title="Install Gaming Performance Lab (Full Windows Desktop App)"
-        subtitle="You are currently exploring the static GitHub Pages Web Demo. Install the offline Windows Desktop App to unlock all 35+ tasks, SQLite persistence, adaptive training, and PDF/JSON exports."
+        subtitle={`You are currently exploring the static GitHub Pages Web Demo. Install the offline Windows Desktop App to unlock all ${EXERCISE_REGISTRY.length} scientific 2D tasks + 6 3D Range modes (${EXERCISE_REGISTRY.length + 6} total), SQLite persistence, adaptive training, and PDF/JSON exports.`}
         action={
           <div className="flex flex-wrap gap-2">
-            <a href={RELEASES_URL} target="_blank" rel="noreferrer">
-              <Button>
-                <Download className="h-4 w-4" />
-                Download Windows Installer / Portable
-                <ExternalLink className="h-3.5 w-3.5" />
-              </Button>
+            <a
+              href={RELEASES_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#7AAEFF]/30 bg-gradient-to-b from-[#5896FF] to-[#3A7AEF] px-4 py-2 text-sm font-medium text-white shadow-[0_2px_12px_rgba(77,141,255,0.28)] transition-colors hover:from-[#68A2FF] hover:to-[#4785F5]"
+            >
+              <Download className="h-4 w-4" />
+              Download Windows Installer / Portable
+              <ExternalLink className="h-3.5 w-3.5" />
             </a>
-            <a href={REPO_URL} target="_blank" rel="noreferrer">
-              <Button variant="secondary">
-                View Source on GitHub
-                <ExternalLink className="h-3.5 w-3.5" />
-              </Button>
+            <a
+              href={REPO_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center justify-center gap-2 rounded-lg border border-[#313A4C] bg-[#1D2330] px-4 py-2 text-sm font-medium text-[#F1F3F7] transition-colors hover:bg-[#262F42]"
+            >
+              View Source on GitHub
+              <ExternalLink className="h-3.5 w-3.5" />
             </a>
           </div>
         }
@@ -48,11 +55,11 @@ export const GetDesktopAppPage: React.FC = () => {
           </div>
           <ul className="space-y-2 text-xs text-[#9299A8]">
             {[
-              '6 curated 2D interactive assessments (Basic Acquisition, Multi-Angle Flicking, Dynamic Tracking, Simple RT, Go/No-Go, Integrated FPS Combat)',
-              'Dedicated 3D FPS Range with Pointer Lock, Unlocked Fallback, and cm/360° calculator',
-              'Custom FPS Crosshair, target themes, tactile hit audio, and Target Impact Dispersion Map',
+              '9 curated 2D interactive assessments (Basic Acquisition, Multi-Angle Flicking, Dynamic Tracking, Timed Click Control, Conjunction Visual Search, Simple RT, Go/No-Go, Multi-Target Threat Prioritization, Integrated FPS Combat)',
+              'Dedicated 3D FPS Range with all 6 modes, Pointer Lock, yaw-calibrated Unlocked Fallback, cm/360° calculator, and instant mode switching',
+              'Custom FPS Crosshair, target themes, tactile hit audio, Target Impact Dispersion Map, and Cursor Movement & Displacement Trajectory',
               'Temporary in-browser localStorage history + Overview & Performance previews',
-              'Complete Help & Guide documentation & metric formulas',
+              'Complete Help & Guide documentation with per-test measurements and metric formulas',
             ].map((item) => (
               <li key={item} className="flex items-start gap-2">
                 <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#35C98B]" />
@@ -71,7 +78,7 @@ export const GetDesktopAppPage: React.FC = () => {
           </div>
           <ul className="space-y-2 text-xs text-[#F1F3F7]">
             {[
-              'All 32+ scientific 2D assessments across all 8 domains (Keyboard chords & counter-strafing, Visual Search, Peripheral, Motion, Flanker, Task Switching, Working Memory, Dual-Task Cost, Decision Priority, Multi-Block Endurance)',
+              `All ${EXERCISE_REGISTRY.length} scientific 2D assessments + 6 3D Range modes across all 8 domains (Keyboard chords & counter-strafing, MOBA Kiting, RTS Macro, Visual Search, Peripheral, Motion, Flanker, Task Switching, Working Memory, Dual-Task Cost, Decision Priority, Multi-Block Endurance)`,
               '4-Stage FPS Combat Gauntlet & Multi-Profile Isolation',
               'Local SQLite database with atomic persistence & zero browser storage limits',
               'Personalized Training Plans & Multi-Session Adaptive Difficulty Engine',

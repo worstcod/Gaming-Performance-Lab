@@ -19,6 +19,7 @@ import { IS_WEB_DEMO } from '../../services/gplClient';
 import {
   computeDomainSummaries,
   DOMAIN_LABELS,
+  DOMAIN_SHORT_LABELS,
   getMetricValue,
   scoreSessionMetrics,
 } from '../../core/analytics-engine/scoringEngine';
@@ -33,8 +34,9 @@ import {
   MetricTile,
   SectionHeader,
 } from '../../components/ui';
+import { TrajectoryReplayPanel } from './TrajectoryReplayPanel';
 
-type PerformanceTab = 'overview' | 'domains' | 'trends' | 'errors' | 'integrated';
+type PerformanceTab = 'overview' | 'domains' | 'trends' | 'errors' | 'replay' | 'integrated';
 
 export const PerformancePage: React.FC = () => {
   const {
@@ -65,7 +67,7 @@ export const PerformancePage: React.FC = () => {
   const domainSummaries = computeDomainSummaries(assessmentSessions);
 
   const domainBarData = domainSummaries.map((d) => ({
-    domain: DOMAIN_LABELS[d.domain].split(' ')[0],
+    domain: DOMAIN_SHORT_LABELS[d.domain],
     score: d.score ?? 0,
     assessed: d.score !== null,
   }));
@@ -121,7 +123,7 @@ export const PerformancePage: React.FC = () => {
       {IS_WEB_DEMO && (
         <div className="rounded-xl border border-[#4D8DFF]/40 bg-[#4D8DFF]/10 px-4 py-3 text-xs text-[#F1F3F7]">
           <strong className="text-[#7AAEFF]">Web Demo Analytics Scope: </strong>
-          Cross-domain diagnostics, multi-week SQLite baselines, and full 11-rule bottleneck corroboration require all 8 domains and are best evaluated in the installed Windows Desktop App.
+          Cross-domain diagnostics, multi-week SQLite baselines, and full 12-rule bottleneck corroboration require all 8 domains and are best evaluated in the installed Windows Desktop App.
         </div>
       )}
 
@@ -132,6 +134,7 @@ export const PerformancePage: React.FC = () => {
             ['domains', 'Domain Analysis'],
             ['trends', 'Historical Trends & Comparison'],
             ['errors', 'Error & Speed-Accuracy Analysis'],
+            ['replay', 'Aim Replay, Polar & Fitts'],
             ['integrated', 'Integrated & Dual-Task'],
           ] as const
         ).map(([id, label]) => (
@@ -306,8 +309,8 @@ export const PerformancePage: React.FC = () => {
                     onChange={(e) => setCompareA(e.target.value)}
                     className="rounded-lg border border-[#292F3B] bg-[#11141B] px-3 py-2 text-xs text-[#F1F3F7]"
                   >
-                    <option value="">Select Session A (Earlier)</option>
-                    {completed.map((s) => (
+                    <option value="">Select Session A (Baseline)</option>
+                    {[...completed].reverse().map((s) => (
                       <option key={s.id} value={s.id}>
                         {EXERCISE_MAP[s.assessmentType]?.name ?? s.assessmentType} •{' '}
                         {new Date(s.startedAt).toLocaleString()} ({scoreSessionMetrics(s) ?? 'N/A'})
@@ -319,15 +322,21 @@ export const PerformancePage: React.FC = () => {
                     onChange={(e) => setCompareB(e.target.value)}
                     className="rounded-lg border border-[#292F3B] bg-[#11141B] px-3 py-2 text-xs text-[#F1F3F7]"
                   >
-                    <option value="">Select Session B (Later)</option>
-                    {completed.map((s) => (
-                      <option key={s.id} value={s.id}>
+                    <option value="">Select Session B (Follow-Up)</option>
+                    {[...completed].reverse().map((s) => (
+                      <option key={s.id} value={s.id} disabled={s.id === compareA}>
                         {EXERCISE_MAP[s.assessmentType]?.name ?? s.assessmentType} •{' '}
                         {new Date(s.startedAt).toLocaleString()} ({scoreSessionMetrics(s) ?? 'N/A'})
                       </option>
                     ))}
                   </select>
                 </div>
+
+                {sessA && sessB && sessA.assessmentType !== sessB.assessmentType && (
+                  <div className="mt-3 rounded border border-[#E7AC50]/40 bg-[#E7AC50]/10 px-3 py-2 text-xs text-[#E7AC50]">
+                    Note: Selecting two runs of the same assessment task gives the cleanest apples-to-apples comparison.
+                  </div>
+                )}
 
                 {comparison && (
                   <div className="mt-4 space-y-2 rounded-lg border border-[#292F3B] bg-[#11141B] p-4 text-xs">
@@ -407,6 +416,8 @@ export const PerformancePage: React.FC = () => {
               </Card>
             </div>
           )}
+
+          {tab === 'replay' && <TrajectoryReplayPanel completedSessions={completed} />}
 
           {tab === 'integrated' && (
             <div className="space-y-5">

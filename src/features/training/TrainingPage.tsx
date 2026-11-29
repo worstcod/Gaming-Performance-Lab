@@ -243,7 +243,14 @@ export const TrainingPage: React.FC = () => {
                   <LineChart data={progressionChartData}>
                     <CartesianGrid stroke="#292F3B" strokeDasharray="3 3" />
                     <XAxis dataKey="session" stroke="#9299A8" fontSize={12} />
-                    <YAxis stroke="#9299A8" fontSize={12} domain={[0, 100]} />
+                    <YAxis yAxisId="perf" stroke="#9299A8" fontSize={12} domain={[0, 100]} />
+                    <YAxis
+                      yAxisId="diff"
+                      orientation="right"
+                      stroke="#8B7CFF"
+                      fontSize={12}
+                      domain={[1, 10]}
+                    />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: '#171B24',
@@ -252,11 +259,21 @@ export const TrainingPage: React.FC = () => {
                       }}
                     />
                     <Line
+                      yAxisId="perf"
                       type="monotone"
                       dataKey="performance"
                       name="Accuracy / Zone %"
                       stroke="#35C98B"
                       strokeWidth={2}
+                    />
+                    <Line
+                      yAxisId="diff"
+                      type="monotone"
+                      dataKey="difficulty"
+                      name="Difficulty (1-10)"
+                      stroke="#8B7CFF"
+                      strokeWidth={2}
+                      strokeDasharray="4 4"
                     />
                   </LineChart>
                 </ResponsiveContainer>
